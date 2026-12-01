@@ -350,6 +350,12 @@ type DailyProductHighlight = {
   created_at: string;
 };
 
+type ProductHighlightColor = {
+  product_name: string;
+  slot: number;
+  updated_at: string;
+};
+
 // 우리 쪽 사업자등록(0042). 사업자등록번호는 숫자 10자리로 저장한다.
 type SellerBusiness = {
   id: string;
@@ -678,6 +684,10 @@ export type Database = {
       daily_product_highlights: TableDef<
         DailyProductHighlight,
         Pick<DailyProductHighlight, "order_date" | "product_name" | "position"> & { created_at?: string }
+      >;
+      product_highlight_colors: TableDef<
+        ProductHighlightColor,
+        Pick<ProductHighlightColor, "product_name" | "slot"> & { updated_at?: string }
       >;
       packing_records: TableDef<
         PackingRecord,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HIGHLIGHT_COLORS, highlightColorOf, nextHighlightPosition } from './highlight-colors.ts';
+import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES, highlightColorOf, highlightSlotOf, nextHighlightPosition, positionInSlot } from './highlight-colors.ts';
 
 const channel = (hex: string, i: number) => {
   const c = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -70,3 +70,19 @@ test('7번째 이후에도 빈 색이 있으면 반드시 빈 색을 받는다',
 test('nextHighlightPosition은 이미 쓰는 번호를 다시 주지 않는다', () => {
   for (const used of [[0], [1, 2, 3, 4, 5, 6], [0, 6, 12], [5, 11, 0, 1]]) assert.ok(!used.includes(nextHighlightPosition(used)));
 });
+
+test('지난번에 쓴 색이 비어 있으면 그 색을 주고, 다른 상품이 쓰고 있으면 빈 색을 준다', () => {
+  assert.equal(highlightSlotOf(nextHighlightPosition([], 3)), 3);
+  assert.equal(highlightSlotOf(nextHighlightPosition([0, 1], 3)), 3);
+  assert.equal(highlightSlotOf(nextHighlightPosition([3], 3)), 0);
+  assert.equal(highlightSlotOf(nextHighlightPosition([0, 1], null)), 2);
+});
+
+test('색을 직접 고르면 그 색 자리의 안 쓴 번호를 받고, 같은 색도 허용한다', () => {
+  assert.equal(positionInSlot([], 4), 4);
+  const dup = positionInSlot([4, 10], 4);
+  assert.equal(highlightSlotOf(dup), 4);
+  assert.ok(![4, 10].includes(dup));
+});
+
+test('색 이름은 색 목록과 개수가 같다', () => assert.equal(HIGHLIGHT_COLOR_NAMES.length, HIGHLIGHT_COLORS.length));
