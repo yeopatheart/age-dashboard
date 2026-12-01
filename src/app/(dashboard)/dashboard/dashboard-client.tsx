@@ -24,7 +24,7 @@ import { hiddenRowCount, rowLayout } from '@/lib/monitor-rows';
 import { chromeFor } from '@/lib/compact-chrome';
 import { nameColumnWidth, terminalChipFontPx, terminalColumnWidth, type NameColumnEntry } from '@/lib/name-column';
 import { cardNumberLabels } from '@/lib/card-number';
-import { highlightColorOf, nextHighlightPosition, type DailyHighlight } from '@/lib/highlight-colors';
+import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES, highlightColorOf, highlightSlotOf, nextHighlightPosition, positionInSlot, type DailyHighlight } from '@/lib/highlight-colors';
 import { BoardStage, type StageInfo } from './board-stage';
 import { BoardEnvReporter } from './board-env-reporter';
 import { useTouchDesktop } from '@/lib/use-touch-desktop';
@@ -35,6 +35,7 @@ import { useLongPress } from '@/lib/use-long-press';
 import { useBoxLinkPending } from '@/lib/realtime/use-box-link-pending';
 import {
   setProductHighlight,
+  setProductHighlightColor,
   clearProductHighlights,
   togglePacked,
   reorderDailyBusinesses,
@@ -836,6 +837,7 @@ export function DashboardClient({
   unshippedReasons,
   allowPast,
   highlights,
+  highlightMemory,
   stickers: serverStickers,
   businessStickers: serverBusinessStickers,
   stickerPresets,
@@ -850,6 +852,8 @@ export function DashboardClient({
   unshippedReasons: string[];
   allowPast: boolean;
   highlights: DailyHighlight[];
+  // 상품 이름 → 지난번에 쓴 강조 색 자리(0078). 화면의 즉시 반영이 서버와 같은 색을 쓰게 한다.
+  highlightMemory: Record<string, number>;
   stickers: ItemSticker[];
   businessStickers: BusinessSticker[];
   stickerPresets: StickerPresetOption[];
@@ -1423,13 +1427,18 @@ export function DashboardClient({
   // 강조 상품: 날짜별로 DB에 저장해서 PC와 TV가 같은 선택을 본다. 누르는 즉시 화면에 반영하고 저장은 뒤에서 한다.
   const [hlOpen, setHlOpen] = useState(false);
   const [, startHlTransition] = useTransition();
+  const [hlPickFor, setHlPickFor] = useState<string | null>(null); // 색 고르기 줄을 펼친 상품
   const [hlList, setHlOptimistic] = useOptimistic(
     highlights,
-    (state: DailyHighlight[], action: { name: string | null; on: boolean }) => {
-      if (action.name === null) return [];
-      if (!action.on) return state.filter((h) => h.name !== action.name);
+    (state: DailyHighlight[], action: { type: 'on' | 'off'; name: string } | { type: 'color'; name: string; slot: number } | { type: 'clear' }) => {
+      if (action.type === 'clear') return [];
+      if (action.type === 'off') return state.filter((h) => h.name !== action.name);
+      if (action.type === 'color') {
+        const others = state.filter((h) => h.name !== action.name).map((h) => h.position);
+        return state.map((h) => (h.name === action.name && highlightSlotOf(h.position) !== action.slot ? { ...h, position: positionInSlot(others, action.slot) } : h));
+      }
       if (state.some((h) => h.name === action.name)) return state;
-      return [...state, { name: action.name, position: nextHighlightPosition(state.map((h) => h.position)) }];
+      return [...state, { name: action.name, position: nextHighlightPosition(state.map((h) => h.position), highlightMemory[action.name]) }];
     },
   );
   const hlColor = new Map(hlList.map((h) => [h.name, highlightColorOf(h.position)]));
@@ -1441,12 +1450,19 @@ export function DashboardClient({
   })();
   const toggleHl = (name: string, on: boolean) =>
     startHlTransition(async () => {
-      setHlOptimistic({ name, on });
+      setHlOptimistic({ type: on ? 'on' : 'off', name });
       await setProductHighlight(orderDate, name, on);
     });
+  const pickHlColor = (name: string, slot: number) => {
+    setHlPickFor(null);
+    startHlTransition(async () => {
+      setHlOptimistic({ type: 'color', name, slot });
+      await setProductHighlightColor(orderDate, name, slot);
+    });
+  };
   const clearHl = () =>
     startHlTransition(async () => {
-      setHlOptimistic({ name: null, on: false });
+      setHlOptimistic({ type: 'clear' });
       await clearProductHighlights(orderDate);
     });
 
@@ -1948,13 +1964,35 @@ export function DashboardClient({
                   {hlProducts.map(({ name, count }) => {
                     const color = hlColor.get(name);
                     return (
-                      <button key={name} onClick={() => toggleHl(name, !color)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-50 text-left">
-                        <span className="w-4 h-4 rounded border flex items-center justify-center flex-shrink-0" style={color ? { background: color, borderColor: color } : { borderColor: '#cbd5e1' }}>
-                          {color && <Check className="w-3 h-3 text-white" strokeWidth={4} />}
-                        </span>
-                        <span className="text-sm font-semibold truncate" style={color ? { color } : undefined}>{name}</span>
-                        <span className="ml-auto text-xs text-slate-400 flex-shrink-0">{count}곳</span>
-                      </button>
+                      <div key={name}>
+                        <div className="flex items-center gap-1">
+                          <button onClick={() => toggleHl(name, !color)} className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-50 text-left">
+                            <span className="w-4 h-4 rounded border flex items-center justify-center flex-shrink-0" style={color ? { background: color, borderColor: color } : { borderColor: '#cbd5e1' }}>
+                              {color && <Check className="w-3 h-3 text-white" strokeWidth={4} />}
+                            </span>
+                            <span className="text-sm font-semibold truncate" style={color ? { color } : undefined}>{name}</span>
+                            <span className="ml-auto text-xs text-slate-400 flex-shrink-0">{count}곳</span>
+                          </button>
+                          {color ? (
+                            <button type="button" onClick={() => setHlPickFor((cur) => (cur === name ? null : name))} aria-label={`${name} 강조 색 바꾸기`} aria-expanded={hlPickFor === name} title="색 바꾸기" className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-md border border-slate-200 hover:bg-slate-100">
+                              <span className="w-5 h-5 rounded-full" style={{ background: color }} />
+                            </button>
+                          ) : (
+                            <span className="w-9 flex-shrink-0" aria-hidden />
+                          )}
+                        </div>
+                        {color && hlPickFor === name && (
+                          <div role="group" aria-label={`${name} 강조 색`} className="flex items-center justify-between px-2 py-1">
+                            {HIGHLIGHT_COLORS.map((c, slot) => (
+                              <button key={c} type="button" onClick={() => pickHlColor(name, slot)} aria-label={HIGHLIGHT_COLOR_NAMES[slot]} aria-pressed={c === color} className={`w-10 h-10 flex items-center justify-center rounded-full border-2 ${c === color ? 'border-slate-800' : 'border-transparent'}`}>
+                                <span className="w-7 h-7 rounded-full flex items-center justify-center" style={{ background: c }}>
+                                  {c === color && <Check className="w-4 h-4 text-white" strokeWidth={4} />}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
