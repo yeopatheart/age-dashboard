@@ -32,6 +32,17 @@ export function removalShiftsPrintedLabels(savedBoxCount: number, removeIndex: n
   return printedCount > 0 && removeIndex >= 0 && removeIndex < savedBoxCount - 1;
 }
 
+// 물봉 박스는 마지막 번호가 되도록 뒤에 둔다(2026-12-01, 추천과 직접 추가 모두). 나머지 박스끼리, 물봉 박스끼리의 순서는 그대로다.
+export function mulbongLast<T>(boxes: readonly T[], isMulbong: (box: T) => boolean): T[] {
+  return [...boxes.filter((b) => !isMulbong(b)), ...boxes.filter(isMulbong)];
+}
+
+// 박스를 추가해 물봉 박스를 뒤로 보냈을 때, 제출해 둔 박스 가운데 번호가 바뀌는 첫 위치(0부터). 없으면 -1.
+// before·after는 추가 전후의 박스 식별자(화면 순서)다.
+export function firstRenumberedBox(before: readonly string[], after: readonly string[], savedBoxCount: number): number {
+  return before.slice(0, savedBoxCount).findIndex((id, i) => after[i] !== id);
+}
+
 // 라벨은 제출한 박스에 대해서만 출력한다. 제출 전이거나 제출한 박스 수보다 큰 번호면 이유를 돌려준다(출력 가능하면 null).
 export function printableSeqError(savedBoxCount: number, seqs: readonly number[]): string | null {
   if (savedBoxCount <= 0) return '박스 할당을 제출한 뒤에 라벨을 출력할 수 있습니다.';
