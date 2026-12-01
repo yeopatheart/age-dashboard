@@ -1051,9 +1051,7 @@ export function DashboardClient({
   const sepPageNo = Math.min(sepPage, sepPageCount - 1);
   const sepPageRows = separateRows.slice(sepPageNo * SEP_PAGE_ROWS, (sepPageNo + 1) * SEP_PAGE_ROWS);
   // 터미널별 박스는 기본 주문표 기준이다 — 별도 주문 터미널은 "별도 주문" 팝업에서 따로 본다.
-  // 주문이 모두 취소된 고객사의 박스는 터미널별 박스 수에 세지 않는다.
-  const cancelledCardSet = new Set(mainRows.filter((r) => isCardCancelled(itemsOf(r.dailyBusinessId))).map((r) => r.dailyBusinessId));
-  const terminalBoxTotals = getTerminalBoxTotals(mainRows.filter((r) => !cancelledCardSet.has(r.dailyBusinessId)));
+  const terminalBoxTotals = getTerminalBoxTotals(mainRows, items);
 
   // ── 고객사 간 합포장 연결(0072, docs/decisions/2026-11-20-customer-box-link.md) ──
   // 고객명을 꾹 누르면 연결 대기가 시작되고(모니터 1·2가 다른 기기여도 broadcast로 나눈다), 다른 고객명을 탭하면 바로 연결된다. 연결된 고객명을 꾹 누르면 해제 확인창이 뜬다.

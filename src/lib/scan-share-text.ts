@@ -106,16 +106,16 @@ export interface TerminalShare {
 
 export function terminalShareList(
   orderDate: string,
-  cards: (ShareCard & { loaded: number; total: number })[],
+  cards: ShareCard[],
   template: ScanShareTemplate = DEFAULT_SCAN_SHARE_TEMPLATE,
 ): TerminalShare[] {
   const map = new Map<string, { loaded: number; total: number }>();
-  // 고객사 간 합포장 한 쌍은 한 박스로 센다(id가 없는 카드는 합포장 없는 카드로 본다).
-  const counts = linkedCounts(cards.map((c, i) => ({ id: c.id ?? `#${i}`, linkId: c.linkId ?? null, loaded: c.loaded, total: c.total })));
+  // 글과 같은 기준(실제로 싣는 덩이 수)으로 센다: 한 고객 안의 합포장 묶음은 한 덩이, 고객사 간 합포장 한 쌍도 한 박스(id가 없는 카드는 합포장 없는 카드로 본다).
+  const counts = linkedCounts(cards.map((c, i) => ({ id: c.id ?? `#${i}`, linkId: c.linkId ?? null, ...c.packages })));
   cards.forEach((c, i) => {
     const key = c.terminal || NO_TERMINAL;
     const t = map.get(key) ?? { loaded: 0, total: 0 };
-    const n = counts.get(c.id ?? `#${i}`) ?? { loaded: c.loaded, total: c.total };
+    const n = counts.get(c.id ?? `#${i}`) ?? c.packages;
     t.loaded += n.loaded;
     t.total += n.total;
     map.set(key, t);
