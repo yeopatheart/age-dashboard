@@ -24,7 +24,7 @@ import { hiddenRowCount, rowLayout } from '@/lib/monitor-rows';
 import { chromeFor } from '@/lib/compact-chrome';
 import { nameColumnWidth, terminalChipFontPx, terminalColumnWidth, type NameColumnEntry } from '@/lib/name-column';
 import { cardNumberLabels } from '@/lib/card-number';
-import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES, highlightColorOf, highlightSlotOf, nextHighlightPosition, positionInSlot, type DailyHighlight } from '@/lib/highlight-colors';
+import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES, highlightColorOf, highlightSlotUsers, nextHighlightPosition, positionForColor, type DailyHighlight } from '@/lib/highlight-colors';
 import { BoardStage, type StageInfo } from './board-stage';
 import { BoardEnvReporter } from './board-env-reporter';
 import { useTouchDesktop } from '@/lib/use-touch-desktop';
@@ -1427,15 +1427,23 @@ export function DashboardClient({
   // 강조 상품: 날짜별로 DB에 저장해서 PC와 TV가 같은 선택을 본다. 누르는 즉시 화면에 반영하고 저장은 뒤에서 한다.
   const [hlOpen, setHlOpen] = useState(false);
   const [, startHlTransition] = useTransition();
-  const [hlPickFor, setHlPickFor] = useState<string | null>(null); // 색 고르기 줄을 펼친 상품
+  const [hlPickFor, setHlPickFor] = useState<string | null>(null); // 색 팔레트를 펼친 상품
+  // 팔레트가 목록 밖으로 잘릴 수 있어, 펼칠 때 한 번만 상품명 줄과 팔레트가 함께 보이게 목록을 움직인다.
+  const hlPickRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (hlPickFor) hlPickRowRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [hlPickFor]);
   const [hlList, setHlOptimistic] = useOptimistic(
     highlights,
     (state: DailyHighlight[], action: { type: 'on' | 'off'; name: string } | { type: 'color'; name: string; slot: number } | { type: 'clear' }) => {
       if (action.type === 'clear') return [];
       if (action.type === 'off') return state.filter((h) => h.name !== action.name);
       if (action.type === 'color') {
-        const others = state.filter((h) => h.name !== action.name).map((h) => h.position);
-        return state.map((h) => (h.name === action.name && highlightSlotOf(h.position) !== action.slot ? { ...h, position: positionInSlot(others, action.slot) } : h));
+        const position = positionForColor(state, action.name, action.slot);
+        if (position === null) return state;
+        // 꺼진 상품에서 색을 고르면 그 색으로 켠다.
+        if (!state.some((h) => h.name === action.name)) return [...state, { name: action.name, position }];
+        return state.map((h) => (h.name === action.name ? { ...h, position } : h));
       }
       if (state.some((h) => h.name === action.name)) return state;
       return [...state, { name: action.name, position: nextHighlightPosition(state.map((h) => h.position), highlightMemory[action.name]) }];
@@ -1957,39 +1965,44 @@ export function DashboardClient({
                 <div className="fixed inset-0 z-40" onClick={() => setHlOpen(false)} />
                 <div className={`absolute right-0 ${chrome.menuTop} z-50 w-72 max-h-[60vh] overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-lg p-2`}>
                   <div className="flex items-center justify-between px-2 py-1">
-                    <span className="text-xs font-bold text-slate-700">강조할 상품</span>
+                    <span className="text-xs font-bold text-slate-700">
+                      강조할 상품 <span className="font-normal text-slate-500">· 이름을 누르면 색 선택</span>
+                    </span>
                     {hlList.length > 0 && <button onClick={clearHl} className="text-xs text-slate-500 hover:text-slate-800">모두 해제</button>}
                   </div>
                   {hlProducts.length === 0 && <p className="px-2 py-3 text-xs text-slate-400">이 날짜에 주문된 상품이 없습니다.</p>}
                   {hlProducts.map(({ name, count }) => {
                     const color = hlColor.get(name);
+                    const picking = hlPickFor === name;
+                    const slotUsers = picking ? highlightSlotUsers(hlList, name) : null;
                     return (
-                      <div key={name}>
+                      <div key={name} ref={picking ? hlPickRowRef : undefined}>
+                        {/* 체크박스는 켜고 끄기만, 상품명은 색 팔레트를 연다. */}
                         <div className="flex items-center gap-1">
-                          <button onClick={() => toggleHl(name, !color)} className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-50 text-left">
-                            <span className="w-4 h-4 rounded border flex items-center justify-center flex-shrink-0" style={color ? { background: color, borderColor: color } : { borderColor: '#cbd5e1' }}>
-                              {color && <Check className="w-3 h-3 text-white" strokeWidth={4} />}
+                          <button type="button" role="checkbox" aria-checked={!!color} aria-label={`${name} 강조`} onClick={() => toggleHl(name, !color)} className="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-md hover:bg-slate-100">
+                            <span className="w-5 h-5 rounded border flex items-center justify-center" style={color ? { background: color, borderColor: color } : { borderColor: '#cbd5e1' }}>
+                              {color && <Check className="w-3.5 h-3.5 text-white" strokeWidth={4} />}
                             </span>
+                          </button>
+                          <button type="button" onClick={() => setHlPickFor(picking ? null : name)} aria-expanded={picking} title="색 고르기" className={`flex-1 min-w-0 h-10 flex items-center gap-2 px-2 rounded-md text-left ${picking ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>
                             <span className="text-sm font-semibold truncate" style={color ? { color } : undefined}>{name}</span>
                             <span className="ml-auto text-xs text-slate-400 flex-shrink-0">{count}곳</span>
                           </button>
-                          {color ? (
-                            <button type="button" onClick={() => setHlPickFor((cur) => (cur === name ? null : name))} aria-label={`${name} 강조 색 바꾸기`} aria-expanded={hlPickFor === name} title="색 바꾸기" className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-md border border-slate-200 hover:bg-slate-100">
-                              <span className="w-5 h-5 rounded-full" style={{ background: color }} />
-                            </button>
-                          ) : (
-                            <span className="w-9 flex-shrink-0" aria-hidden />
-                          )}
                         </div>
-                        {color && hlPickFor === name && (
-                          <div role="group" aria-label={`${name} 강조 색`} className="flex items-center justify-between px-2 py-1">
-                            {HIGHLIGHT_COLORS.map((c, slot) => (
-                              <button key={c} type="button" onClick={() => pickHlColor(name, slot)} aria-label={HIGHLIGHT_COLOR_NAMES[slot]} aria-pressed={c === color} className={`w-10 h-10 flex items-center justify-center rounded-full border-2 ${c === color ? 'border-slate-800' : 'border-transparent'}`}>
-                                <span className="w-7 h-7 rounded-full flex items-center justify-center" style={{ background: c }}>
-                                  {c === color && <Check className="w-4 h-4 text-white" strokeWidth={4} />}
-                                </span>
-                              </button>
-                            ))}
+                        {slotUsers && (
+                          <div role="group" aria-label={`${name} 강조 색`} className="grid grid-cols-4 gap-1 p-1 mb-1 rounded-lg bg-slate-50">
+                            {HIGHLIGHT_COLORS.map((c, slot) => {
+                              const users = slotUsers.get(slot);
+                              return (
+                                <button key={c} type="button" onClick={() => pickHlColor(name, slot)} aria-label={users ? `${HIGHLIGHT_COLOR_NAMES[slot]}, ${users.join(', ')} 사용 중` : HIGHLIGHT_COLOR_NAMES[slot]} aria-pressed={c === color} title={users ? `${users.join(', ')} 사용 중` : HIGHLIGHT_COLOR_NAMES[slot]} className={`min-w-0 flex flex-col items-center pt-1 rounded-md border-2 ${c === color ? 'border-slate-800 bg-white' : 'border-transparent hover:bg-white'}`}>
+                                  <span className="w-7 h-7 rounded-full flex items-center justify-center" style={{ background: c }}>
+                                    {c === color && <Check className="w-4 h-4 text-white" strokeWidth={4} />}
+                                  </span>
+                                  {/* 다른 상품이 쓰는 색에는 그 상품명을 적는다. 빈 칸도 같은 높이를 차지해 줄이 들쑥날쑥하지 않게 한다. */}
+                                  <span className="w-full px-0.5 truncate text-center text-xs leading-5 text-slate-600">{users ? (users.length > 1 ? `${users.length}개` : users[0]) : '\u00a0'}</span>
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

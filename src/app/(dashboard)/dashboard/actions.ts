@@ -16,7 +16,7 @@ import { stickerQuantityError, stickerScopeOf } from '@/lib/stickers';
 import { fetchAll } from '@/lib/supabase/fetch-all';
 import { loadSubmittedBoxCounts } from '@/lib/scan-boxes';
 import type { OrderDeleteImpact } from '@/lib/order-delete-warning';
-import { HIGHLIGHT_COLORS, highlightSlotOf, nextHighlightPosition, positionInSlot } from '@/lib/highlight-colors';
+import { HIGHLIGHT_COLORS, highlightSlotOf, nextHighlightPosition, positionForColor } from '@/lib/highlight-colors';
 import type { Database } from '@/lib/types/database';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -418,21 +418,19 @@ export async function setProductHighlight(orderDate: string, productName: string
 
 async function rememberHighlightColor(supabase: Awaited<ReturnType<typeof createClient>>, productName: string, slot: number): Promise<void> {
   const { error } = await supabase.from('product_highlight_colors').upsert({ product_name: productName, slot, updated_at: new Date().toISOString() }, { onConflict: 'product_name' });
-  if (error) console.error(`강조 색 기억 저장 실패(마이그레이션 0078 미적용이거나 일시 오류): ${error.message}`);
+  if (error) console.error(`강조 색 기억 저장 실패(마이그레이션 0078·0079 미적용이거나 일시 오류): ${error.message}`);
 }
 
-// 강조 중인 상품의 색을 직접 고른다(색 자리 0부터). 다른 상품과 같은 색도 허용한다. 고른 색은 그 상품의 색으로 기억한다.
+// 상품의 색을 직접 고른다(색 자리 0부터). 강조가 꺼진 상품은 그 색으로 켠다. 다른 상품과 같은 색도 허용한다. 고른 색은 그 상품의 색으로 기억한다.
 export async function setProductHighlightColor(orderDate: string, productName: string, slot: number): Promise<{ error: string | null }> {
   await requirePermission('dashboard:edit');
   if (!Number.isInteger(slot) || slot < 0 || slot >= HIGHLIGHT_COLORS.length) return { error: '고를 수 없는 색입니다.' };
   const supabase = await createClient();
   const { data: current, error: readError } = await supabase.from('daily_product_highlights').select('product_name, position').eq('order_date', orderDate);
   if (readError) return { error: readError.message };
-  const own = current.find((h) => h.product_name === productName);
-  if (!own) return { error: null }; // 그사이 다른 기기에서 강조를 해제했다
-  if (highlightSlotOf(own.position) !== slot) {
-    const position = positionInSlot(current.filter((h) => h.product_name !== productName).map((h) => h.position), slot);
-    const { error } = await supabase.from('daily_product_highlights').update({ position }).eq('order_date', orderDate).eq('product_name', productName);
+  const position = positionForColor(current.map((h) => ({ name: h.product_name, position: h.position })), productName, slot);
+  if (position !== null) {
+    const { error } = await supabase.from('daily_product_highlights').upsert({ order_date: orderDate, product_name: productName, position }, { onConflict: 'order_date,product_name' });
     if (error) return { error: error.message };
   }
   await rememberHighlightColor(supabase, productName, slot);
