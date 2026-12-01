@@ -20,7 +20,7 @@ export interface ScanCard {
   terminal: string;
   loaded: number;
   total: number;
-  packages: PackageCount; // 합포장을 한 덩이로 센 박스 수(퀵 기사님께 보내는 목록용)
+  packages: PackageCount; // 합포장을 한 덩이로 센 박스 수(터미널·전체 합계와 퀵 기사님께 보내는 목록용)
   linkId: string | null; // 고객사 간 합포장의 짝 카드 id(0072). 한 쌍은 합계에서 한 박스로 센다
 }
 
@@ -310,22 +310,22 @@ export function ScanClient({ orderDate, today, cards }: { orderDate: string; tod
 
 
   // 터미널별 합계(상차 몇 박스 / 전체 몇 박스). 퀵 기사님께 보내는 상차 완료 글은 보내기 화면에서 만든다.
-  // 고객사 간 합포장 한 쌍은 한 박스로 센다(둘 다 상차돼야 상차). 업체 카드 목록은 업체별 그대로 보여 준다.
-  const unitCounts = useMemo(() => linkedCounts(cards.map((c) => ({ id: c.id, linkId: c.linkId, loaded: c.loaded, total: c.total }))), [cards]);
+  // 합계는 실제로 싣는 덩이 수다: 한 고객 안의 합포장 묶음은 한 덩이, 고객사 간 합포장 한 쌍도 한 박스(둘 다 상차돼야 상차). 업체 카드 목록은 업체별 박스 수 그대로 보여 준다.
+  const unitCounts = useMemo(() => linkedCounts(cards.map((c) => ({ id: c.id, linkId: c.linkId, ...c.packages }))), [cards]);
   const terminals = useMemo(() => {
     const map = new Map<string, { loaded: number; total: number }>();
     for (const c of cards) {
       const key = c.terminal || NO_TERMINAL;
       const t = map.get(key) ?? { loaded: 0, total: 0 };
-      const n = unitCounts.get(c.id) ?? c;
+      const n = unitCounts.get(c.id) ?? c.packages;
       t.loaded += n.loaded;
       t.total += n.total;
       map.set(key, t);
     }
     return [...map.entries()].map(([name, v]) => ({ name, ...v }));
   }, [cards, unitCounts]);
-  const totalLoaded = cards.reduce((s, c) => s + (unitCounts.get(c.id)?.loaded ?? c.loaded), 0);
-  const totalBoxes = cards.reduce((s, c) => s + (unitCounts.get(c.id)?.total ?? c.total), 0);
+  const totalLoaded = cards.reduce((s, c) => s + (unitCounts.get(c.id)?.loaded ?? c.packages.loaded), 0);
+  const totalBoxes = cards.reduce((s, c) => s + (unitCounts.get(c.id)?.total ?? c.packages.total), 0);
   const visibleCards = onlyPending ? cards.filter((c) => c.loaded < c.total) : cards;
   const isToday = orderDate === today;
 

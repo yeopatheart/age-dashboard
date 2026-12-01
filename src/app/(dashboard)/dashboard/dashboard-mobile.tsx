@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { Ban, Check, ChevronDown, GripVertical, ListChecks, PackageX, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { getProductCustomers, getProductSummary, prepLabelOf, isCardComplete, isUndecidedQuantity, roundLabel, type OrderItem, type OrderRound, type OrderRow } from '@/lib/orders';
+import { getProductCustomers, getProductSummary, getTerminalBoxTotals, prepLabelOf, isCardComplete, isUndecidedQuantity, roundLabel, type OrderItem, type OrderRound, type OrderRow } from '@/lib/orders';
 import { BoxDots } from '@/components/box-dots';
 import { DateNav } from '@/components/date-nav';
 import { Segmented } from '@/components/segmented';
@@ -128,12 +128,12 @@ export function DashboardMobile(props: DashboardMobileProps) {
   for (const list of itemsByRow.values()) list.sort((a, b) => a.productSequence - b.productSequence);
   const statsByRow = new Map(segmentRows.map((r) => [r.dailyBusinessId, statsOf(itemsByRow.get(r.dailyBusinessId) ?? [])]));
 
-  // 터미널 칩: 이 구분(기본/별도)의 터미널별 고객 수와 박스 합계
+  // 터미널 칩: 이 구분(기본/별도)의 터미널별 고객 수와 박스 합계. 박스 합계는 PC·칠판과 같은 함수로 센다.
+  const boxesByTerminal = new Map(getTerminalBoxTotals(segmentRows, items).map((t) => [t.terminal, t.boxes]));
   const terminalMap = new Map<string, { customers: number; boxes: number }>();
   for (const r of segmentRows) {
-    const t = terminalMap.get(r.terminal) ?? { customers: 0, boxes: 0 };
+    const t = terminalMap.get(r.terminal) ?? { customers: 0, boxes: boxesByTerminal.get(r.terminal) ?? 0 };
     t.customers += 1;
-    t.boxes += r.totalBoxes ?? 0;
     terminalMap.set(r.terminal, t);
   }
   const terminals = [...terminalMap.entries()].map(([name, v]) => ({ name, ...v }));

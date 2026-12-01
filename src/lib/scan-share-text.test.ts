@@ -84,9 +84,9 @@ test('합포장 묶음은 한 덩이로 센다', () => {
 
 test('터미널별 목록은 처음 나온 순서이고 상차/전체 박스를 합산하며 상차 0박스면 글이 null이다', () => {
   const cards = [
-    { business: 'A', terminal: '대구', loaded: 2, total: 2, packages: { loaded: 2, total: 2 } },
-    { business: 'B', terminal: '', loaded: 0, total: 1, packages: { loaded: 0, total: 1 } },
-    { business: 'C', terminal: '대구', loaded: 1, total: 3, packages: { loaded: 1, total: 3 } },
+    { business: 'A', terminal: '대구', packages: { loaded: 2, total: 2 } },
+    { business: 'B', terminal: '', packages: { loaded: 0, total: 1 } },
+    { business: 'C', terminal: '대구', packages: { loaded: 1, total: 3 } },
   ];
   const list = terminalShareList('2026-11-06', cards);
   assert.deepEqual(list.map((t) => [t.name, t.loaded, t.total]), [['대구', 3, 5], [NO_TERMINAL, 0, 1]]);
@@ -155,13 +155,11 @@ test('합포장 줄 문구를 바꾸거나 비울 수 있고, 업체별 줄을 �
   assert.equal(text, ['11/20(금) 남부 상차 완료', '스시렌 1박스', '스시쿄세이 1박스', '합계 1박스', '스시렌+스시쿄세이'].join('\n'));
 });
 
-test('터미널별 상차/전체 박스도 합포장 한 쌍을 한 박스로 센다', () => {
-  const list = [
-    { ...pairCard('a', 'b', '스시렌', 1), loaded: 1, total: 1 },
-    { ...pairCard('b', 'a', '스시쿄세이', 1), loaded: 1, total: 1 },
-    { ...pairCard('c', null, '스시시류', 0), loaded: 0, total: 2 },
-  ];
+test('터미널별 상차/전체 박스는 글과 같은 기준이다: 고객 안 합포장 묶음 1덩이, 고객사 간 합포장 한 쌍 1박스', () => {
+  // 3박스 중 1·2번을 묶은 고객은 2덩이다(라벨 수 3이 아니다).
+  const merged = packageCounts([1, 2, 3].map((seq) => ({ seq, loaded: true })), [[1, 2]]);
+  const list: ShareCard[] = [pairCard('a', 'b', '스시렌', 1), pairCard('b', 'a', '스시쿄세이', 1), { id: 'c', linkId: null, business: '스시시류', terminal: '남부', packages: merged }];
   const [south] = terminalShareList('2026-11-20', list);
-  assert.equal(south.loaded, 1);
-  assert.equal(south.total, 3);
+  assert.deepEqual([south.loaded, south.total], [3, 3]);
+  assert.match(south.text!, /합계 3박스/);
 });

@@ -1,5 +1,5 @@
 import { boxLinkSkipIds } from './box-link.ts'; // 상대 경로+.ts: 단위 테스트(node --test)가 @ 별칭을 못 푼다
-import type { MergeGroups } from '@/lib/box-merge';
+import { normalizeMergeGroups, type MergeGroups } from './box-merge.ts';
 import type { BoxState } from '@/lib/overview';
 
 // mockData.ts를 대체한다. 타입과 순수 집계 함수(getProductSummary/getTerminalBoxTotals)는
@@ -257,15 +257,32 @@ export function getProductSummary(items: OrderItem[]): ProductSummaryRow[] {
   );
 }
 
-// rows(daily_business) 기준으로 집계한다 — 상품이 하나도 없는 업체도 박스 수는 갖고 있으므로
-// items가 아니라 rows에서 집계해야 빠지지 않는다.
-// 고객사 간 합포장은 두 박스를 한 박스로 내보내므로 쌍 가운데 한 카드만 센다.
-export function getTerminalBoxTotals(rows: OrderRow[]) {
+// 한 카드에서 실제로 싣는 덩이 수: 한 고객 안의 합포장 묶음은 라벨이 여러 장이어도 함께 테이핑해 한 덩이다.
+// 박스 할당을 제출하기 전(totalBoxes 없음)에는 0이다.
+export function shippingBoxCount(row: Pick<OrderRow, 'totalBoxes' | 'mergeGroups'>): number {
+  const total = row.totalBoxes ?? 0;
+  return total - normalizeMergeGroups(row.mergeGroups, total).reduce((sum, group) => sum + group.length - 1, 0);
+}
+
+// 주문 목록(PC·칠판·모바일)의 터미널별 박스 수 = 실제로 싣는 덩이 수. 상차 스캔·퀵기사 글과 같은 기준이다
+// (결정: docs/decisions/2026-12-01-terminal-count-shipping-units.md). 화면마다 따로 세지 말고 이 함수를 쓴다.
+//  - rows(daily_business) 기준: 상품이 하나도 없는 업체도 박스 수는 갖고 있으므로 items에서 세지 않는다.
+//  - 주문 상품이 모두 취소된 고객사는 세지 않는다.
+//  - 고객사 간 합포장은 두 박스를 한 박스로 내보내므로 쌍 가운데 한 카드만 센다.
+//  - 한 고객 안의 합포장 묶음은 한 덩이로 센다.
+export function getTerminalBoxTotals(rows: OrderRow[], items: Pick<OrderItem, 'dailyBusinessId' | 'changeStatus'>[]) {
+  const itemsByRow = new Map<string, Pick<OrderItem, 'changeStatus'>[]>();
+  for (const item of items) {
+    const list = itemsByRow.get(item.dailyBusinessId);
+    if (list) list.push(item);
+    else itemsByRow.set(item.dailyBusinessId, [item]);
+  }
+  const live = rows.filter((row) => !isCardCancelled(itemsByRow.get(row.dailyBusinessId) ?? []));
   const totals = new Map<string, number>();
-  const linkedSkip = boxLinkSkipIds(rows);
-  for (const row of rows) {
+  const linkedSkip = boxLinkSkipIds(live);
+  for (const row of live) {
     if (linkedSkip.has(row.dailyBusinessId)) continue;
-    totals.set(row.terminal, (totals.get(row.terminal) ?? 0) + (row.totalBoxes ?? 0));
+    totals.set(row.terminal, (totals.get(row.terminal) ?? 0) + shippingBoxCount(row));
   }
   return Array.from(totals.entries()).map(([terminal, boxes]) => ({ terminal, boxes }));
 }

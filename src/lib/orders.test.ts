@@ -125,13 +125,32 @@ test('고객사 취소: 상품이 하나 이상이고 전부 취소일 때만 �
   assert.equal(isCardCancelled([]), false); // 빈 카드는 취소가 아니다
 });
 
+const boxRow = (id: string, terminal: string, totalBoxes: number | null, extra: Partial<OrderRow> = {}) =>
+  ({ dailyBusinessId: id, terminal, totalBoxes, boxLinkId: null, mergeGroups: [], businessName: id, ...extra }) as unknown as OrderRow;
+
 test('터미널 박스 수: 고객사 간 합포장 쌍은 한 박스로 센다', () => {
-  const r = (id: string, terminal: string, totalBoxes: number | null, boxLinkId: string | null = null) =>
-    ({ dailyBusinessId: id, terminal, totalBoxes, boxLinkId, businessName: id }) as unknown as OrderRow;
+  const r = (id: string, terminal: string, totalBoxes: number | null, boxLinkId: string | null = null) => boxRow(id, terminal, totalBoxes, { boxLinkId });
   const rows = [r('a', '남부', 1, 'b'), r('b', '남부', 1, 'a'), r('c', '남부', 2), r('d', '대구', 3)];
-  assert.deepEqual(getTerminalBoxTotals(rows), [{ terminal: '남부', boxes: 3 }, { terminal: '대구', boxes: 3 }]);
+  assert.deepEqual(getTerminalBoxTotals(rows, []), [{ terminal: '남부', boxes: 3 }, { terminal: '대구', boxes: 3 }]);
   // 짝이 취소돼 목록에서 빠지면 남은 카드는 그대로 센다
-  assert.deepEqual(getTerminalBoxTotals([r('b', '남부', 1, 'a'), r('c', '남부', 2)]), [{ terminal: '남부', boxes: 3 }]);
+  assert.deepEqual(getTerminalBoxTotals([r('b', '남부', 1, 'a'), r('c', '남부', 2)], []), [{ terminal: '남부', boxes: 3 }]);
   // 연결이 없으면 이전과 같다
-  assert.deepEqual(getTerminalBoxTotals([r('a', '남부', 1), r('b', '남부', 1)]), [{ terminal: '남부', boxes: 2 }]);
+  assert.deepEqual(getTerminalBoxTotals([r('a', '남부', 1), r('b', '남부', 1)], []), [{ terminal: '남부', boxes: 2 }]);
+});
+
+test('터미널 박스 수: 한 고객 안의 합포장 묶음은 한 덩이로 센다', () => {
+  const rows = [boxRow('a', '남부', 3, { mergeGroups: [[1, 2]] }), boxRow('b', '남부', 5, { mergeGroups: [[1, 2], [3, 4, 5]] })];
+  assert.deepEqual(getTerminalBoxTotals(rows, []), [{ terminal: '남부', boxes: 4 }]);
+  // 박스 할당 전이거나 박스를 줄여 없어진 번호가 남아 있어도 음수가 되지 않는다
+  assert.deepEqual(getTerminalBoxTotals([boxRow('c', '남부', null, { mergeGroups: [[1, 2]] }), boxRow('d', '남부', 1, { mergeGroups: [[1, 2]] })], []), [{ terminal: '남부', boxes: 1 }]);
+});
+
+test('터미널 박스 수: 주문 상품이 모두 취소된 고객사는 세지 않고, 취소된 짝은 합포장으로 치지 않는다', () => {
+  const rows = [boxRow('a', '남부', 1, { boxLinkId: 'b' }), boxRow('b', '남부', 1, { boxLinkId: 'a' }), boxRow('x', '대전', 1)];
+  const items = [
+    item({ id: 'i1', dailyBusinessId: 'a', changeStatus: 'cancelled' }),
+    item({ id: 'i2', dailyBusinessId: 'b', changeStatus: 'none' }),
+    item({ id: 'i3', dailyBusinessId: 'x', changeStatus: 'cancelled' }),
+  ];
+  assert.deepEqual(getTerminalBoxTotals(rows, items), [{ terminal: '남부', boxes: 1 }]);
 });
