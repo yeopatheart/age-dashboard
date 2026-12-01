@@ -19,7 +19,7 @@ import { CircleDashed, ClipboardList, Link2, Package, PackageCheck, Printer, Pri
 import type { StoredPlan } from '@/lib/packing/server';
 import type { PackingBoxType as BoxType, PackingBusiness, PackingItem } from '@/lib/packing/types';
 import { summarizeBoxNeeds } from '@/lib/packing/box-needs';
-import { emptyBoxesAllowed, emptyBoxMessage, firstEmptyBoxIndex, removalShiftsPrintedLabels } from '@/lib/packing/box-rules';
+import { emptyBoxesAllowed, emptyBoxMessage, firstEmptyBoxIndex, firstRenumberedBox, mulbongLast, removalShiftsPrintedLabels } from '@/lib/packing/box-rules';
 import { EXCLUDED_REASON_LABEL } from '@/lib/packing/excluded-items';
 import { submitPacking, assignItemsToBoxes, deletePackingRecord } from './actions';
 import { prepareBatchLabelPrint } from '../labels/actions';
@@ -148,18 +148,23 @@ export function PackingLogClient({
   );
 
   // 추천 후보(순위 rank, 0부터)를 화면 박스로 옮긴다. uid는 렌더마다 같은 값이어야 한다.
+  // 물봉 박스가 마지막 번호가 되게 놓는다. 저장해 둔 예전 추천도 여기를 지나므로 같은 순서가 된다. 제출한 박스(아래 baseBoxes)는
+  // 순서를 바꾸지 않는다: 박스 번호가 라벨 번호라 붙여 둔 라벨과 어긋난다.
   const boxesFromPlan = (row: PackingBusiness, plan: StoredPlan, rank: number): DraftBox[] =>
-    plan.boxes.map((b, index) => {
-      const type = boxTypeById.get(b.boxId);
-      return {
-        uid: `rec${rank}-${row.id}-${index}`,
-        boxId: type ? type.id : null,
-        name: type?.name ?? b.boxName,
-        dims: type ? dimsOf(type) : null,
-        isMulbong: type?.is_mulbong_box ?? b.isMulbongBox,
-        items: b.items,
-      };
-    });
+    mulbongLast(
+      plan.boxes.map((b, index) => {
+        const type = boxTypeById.get(b.boxId);
+        return {
+          uid: `rec${rank}-${row.id}-${index}`,
+          boxId: type ? type.id : null,
+          name: type?.name ?? b.boxName,
+          dims: type ? dimsOf(type) : null,
+          isMulbong: type?.is_mulbong_box ?? b.isMulbongBox,
+          items: b.items,
+        };
+      }),
+      (b) => b.isMulbong,
+    );
   // 지금 화면에 보이는 박스 구성: 제출한 기록이 있으면 그것, 없으면 보고 있는 추천 후보.
   const rankOf = (row: PackingBusiness) => Math.min(ranks[row.id] ?? 0, Math.max(0, (row.recommendation?.candidates.length ?? 1) - 1));
   const baseBoxes = (row: PackingBusiness, rank: number): DraftBox[] => {
@@ -250,17 +255,26 @@ export function PackingLogClient({
       boxes: d.boxes.map((b) => (b.uid === fromUid ? { ...b, items: b.items.filter((i) => i.orderItemId !== itemId) } : b)),
       source: 'manual',
     }));
-  const addBox = (type: BoxType) =>
-    updateDraft((d) => ({
-      ...d,
-      boxes: [...d.boxes, { uid: newUid(), boxId: type.id, name: type.name, dims: dimsOf(type), isMulbong: type.is_mulbong_box, items: [] }],
-    }));
+  // 새 박스를 넣고 물봉 박스를 뒤로 보낸다. 그 결과 라벨을 출력해 둔 박스의 번호가 바뀌면 먼저 묻는다(취소하면 추가하지 않는다).
+  const newBoxOf = (type: BoxType): DraftBox => ({ uid: newUid(), boxId: type.id, name: type.name, dims: dimsOf(type), isMulbong: type.is_mulbong_box, items: [] });
+  const withNewBox = (boxes: DraftBox[], box: DraftBox) => mulbongLast([...boxes, box], (b) => b.isMulbong);
+  const confirmNewBox = (box: DraftBox): boolean => {
+    if (!draft || !selected || (selected.labelStatus?.printed ?? 0) === 0) return true;
+    const at = firstRenumberedBox(draft.boxes.map((b) => b.uid), withNewBox(draft.boxes, box).map((b) => b.uid), selected.submitted?.boxes.length ?? 0);
+    if (at < 0) return true;
+    return window.confirm(`이미 라벨을 출력한 업체입니다. 물봉박스가 마지막 번호가 되면서 ${at + 1}번부터 박스 번호가 바뀝니다. 붙여 둔 ${at + 1}번 이후 라벨은 떼고, 다시 제출한 뒤 새로 출력해 붙여 주세요. 박스를 추가할까요?`);
+  };
+  const addBox = (type: BoxType) => {
+    const box = newBoxOf(type);
+    if (!confirmNewBox(box)) return;
+    updateDraft((d) => ({ ...d, boxes: withNewBox(d.boxes, box) }));
+  };
   // 눌러 둔 상품을 새 박스(고른 종류)에 담는다.
-  const moveToNewBox = (itemId: string, type: BoxType, qty: number, fromUid?: string) =>
-    updateDraft((d) => {
-      const box: DraftBox = { uid: newUid(), boxId: type.id, name: type.name, dims: dimsOf(type), isMulbong: type.is_mulbong_box, items: [] };
-      return applyAssign({ ...d, boxes: [...d.boxes, box] }, itemId, box.uid, qty, fromUid);
-    });
+  const moveToNewBox = (itemId: string, type: BoxType, qty: number, fromUid?: string) => {
+    const box = newBoxOf(type);
+    if (!confirmNewBox(box)) return;
+    updateDraft((d) => applyAssign({ ...d, boxes: withNewBox(d.boxes, box) }, itemId, box.uid, qty, fromUid));
+  };
   const removeBox = (uid: string) => {
     if (draft && selected) {
       const at = draft.boxes.findIndex((b) => b.uid === uid);

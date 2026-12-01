@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyBoxesAllowed, emptyBoxMessage, firstEmptyBoxIndex, hasPackedItems, printableSeqError, removalShiftsPrintedLabels } from './packing/box-rules.ts';
+import { emptyBoxesAllowed, emptyBoxMessage, firstEmptyBoxIndex, firstRenumberedBox, hasPackedItems, mulbongLast, printableSeqError, removalShiftsPrintedLabels } from './packing/box-rules.ts';
 
 test('빈 박스 제출은 담을 상품이 없고 수량 미정 상품만 있을 때만 허용한다', () => {
   assert.equal(emptyBoxesAllowed(0, 1), true);
@@ -37,4 +37,27 @@ test('라벨은 제출한 박스 수 안의 번호만 출력할 수 있다', () 
   assert.equal(printableSeqError(2, [1, 2]), null);
   assert.match(printableSeqError(2, [1, 3, 4]) ?? '', /제출한 박스는 2개입니다\. 3·4번/);
   assert.equal(printableSeqError(12, [12]), null);
+});
+
+const boxes = (spec: string) => spec.split(' ').map((id) => ({ id, mulbong: id.startsWith('m') }));
+const sortedIds = (spec: string) => mulbongLast(boxes(spec), (b) => b.mulbong).map((b) => b.id).join(' ');
+
+test('물봉 박스는 마지막 번호가 되고, 같은 종류끼리의 순서는 그대로다', () => {
+  assert.equal(sortedIds('m1 a b'), 'a b m1');
+  assert.equal(sortedIds('a m1 b m2 c'), 'a b c m1 m2');
+  assert.equal(sortedIds('a b m1'), 'a b m1');
+  assert.equal(sortedIds('m1 m2'), 'm1 m2');
+  assert.equal(sortedIds('a b'), 'a b');
+});
+
+test('박스를 추가했을 때 제출해 둔 박스의 번호가 바뀌는 첫 위치를 알려 준다', () => {
+  // 제출 [a, 물봉]에 일반 박스를 넣으면 2번(물봉)의 번호가 바뀐다
+  assert.equal(firstRenumberedBox(['a', 'm1'], ['a', 'new', 'm1'], 2), 1);
+  // 물봉 박스를 더하거나 물봉이 없으면 맨 뒤에 붙어 바뀌지 않는다
+  assert.equal(firstRenumberedBox(['a', 'm1'], ['a', 'm1', 'new'], 2), -1);
+  assert.equal(firstRenumberedBox(['a', 'b'], ['a', 'b', 'new'], 2), -1);
+  // 아직 제출하지 않은 업체는 바뀌어도 알릴 것이 없다
+  assert.equal(firstRenumberedBox(['m1'], ['new', 'm1'], 0), -1);
+  // 예전 순서(물봉이 앞)로 제출한 업체는 1번부터 바뀐다
+  assert.equal(firstRenumberedBox(['m1', 'a'], ['a', 'new', 'm1'], 2), 0);
 });
