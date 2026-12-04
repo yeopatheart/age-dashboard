@@ -1,8 +1,9 @@
 'use client';
 import { Download, Loader2, X, ZoomIn } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Segmented } from '@/components/segmented';
+import { useIsMobile } from '@/lib/use-is-mobile';
 import type { BoardGroup, SnapshotMeta, SummaryCard } from '@/lib/ink/history-view';
 import type { InkStroke } from '@/lib/ink/store';
 import { saveBoardImage } from './board-image';
@@ -25,6 +26,9 @@ interface Props {
 
 // 별도 주문 표는 칠판 팝업 크기(배율 1)까지만 키운다. 줄이 높아(옛 51px) 더 키우면 화면 하나에 8~9줄밖에 안 보인다(2026-11-19 사용자 요청: 1.0배).
 const SEP_MAX_SCALE = 1;
+
+// 휴대폰에서는 표를 폭에 맞춰 줄이지 않고(0.4배면 글자를 읽을 수 없다) 이 배율로 고정해 가로로 밀어 본다(2026-12-04, 사용자 확정 A안).
+const MOBILE_SCALE = 0.85;
 
 type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'done' } | { kind: 'error'; message: string };
 
@@ -118,6 +122,7 @@ export function HistoryViewer({ toolbar, children, ...props }: Props) {
   const [zoomOpen, setZoomOpen] = useState(false);
   const boardRef = useRef<HTMLDivElement>(null);
   const { state, save } = useSave(props.caption, props.filename);
+  const isMobile = useIsMobile();
 
   return (
     <div className="space-y-2">
@@ -129,22 +134,34 @@ export function HistoryViewer({ toolbar, children, ...props }: Props) {
       {children}
       <div
         ref={boardRef}
-        role="button"
-        tabIndex={0}
-        aria-label="필기 화면 확대"
-        onClick={() => setZoomOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setZoomOpen(true);
-          }
-        }}
-        className="group relative cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-slate-900/60"
+        {...(isMobile
+          ? {} // 휴대폰은 표를 읽히는 크기로 가로로 밀어 보므로 확대 창을 쓰지 않는다(확대 창은 휴대폰 폭에서 잘려 밀리지도 않는다).
+          : {
+              role: 'button',
+              tabIndex: 0,
+              'aria-label': '필기 화면 확대',
+              onClick: () => setZoomOpen(true),
+              onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setZoomOpen(true);
+                }
+              },
+            })}
+        className={`group relative rounded-xl outline-none ${isMobile ? '' : 'cursor-zoom-in focus-visible:ring-2 focus-visible:ring-slate-900/60'}`}
       >
-        <HistoryBoard cards={props.cards} meta={props.meta} strokes={props.strokes} snapshotKey={props.snapshotKey} group={props.group} sepCompact={props.sepCompact} maxScale={props.group === 'sep' ? SEP_MAX_SCALE : undefined} />
-        <span className="pointer-events-none absolute right-2 top-2 hidden items-center gap-1 rounded-full bg-slate-900/80 px-2.5 py-1 text-xs font-semibold text-white group-hover:inline-flex group-focus-visible:inline-flex">
-          <ZoomIn size={13} /> 눌러서 확대
-        </span>
+        {isMobile ? (
+          <div className="overflow-x-auto rounded-xl" aria-label="가로로 밀어 보기">
+            <HistoryBoard cards={props.cards} meta={props.meta} strokes={props.strokes} snapshotKey={props.snapshotKey} group={props.group} sepCompact={props.sepCompact} fixedScale={MOBILE_SCALE} unbounded />
+          </div>
+        ) : (
+          <>
+            <HistoryBoard cards={props.cards} meta={props.meta} strokes={props.strokes} snapshotKey={props.snapshotKey} group={props.group} sepCompact={props.sepCompact} maxScale={props.group === 'sep' ? SEP_MAX_SCALE : undefined} />
+            <span className="pointer-events-none absolute right-2 top-2 hidden items-center gap-1 rounded-full bg-slate-900/80 px-2.5 py-1 text-xs font-semibold text-white group-hover:inline-flex group-focus-visible:inline-flex">
+              <ZoomIn size={13} /> 눌러서 확대
+            </span>
+          </>
+        )}
       </div>
       {zoomOpen && <ZoomModal {...props} onClose={() => setZoomOpen(false)} />}
     </div>

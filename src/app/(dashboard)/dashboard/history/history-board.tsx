@@ -75,8 +75,8 @@ function Chip({ item }: { item: SummaryItem }) {
   );
 }
 
-// fixedScale이 있으면 그 배율(1 = 칠판 기준 화면 크기)로 고정하고, 없으면 바깥 상자 폭에 맞춰 maxScale까지 확대·축소한다(maxScale보다 넓으면 상자를 표 폭에 맞춘다).
-export function HistoryBoard({ cards, meta, strokes, snapshotKey, group, sepCompact, fixedScale = null, maxScale = 2 }: { cards: SummaryCard[]; meta: SnapshotMeta; strokes: InkStroke[]; snapshotKey: string; group: BoardGroup; sepCompact: boolean; fixedScale?: number | null; maxScale?: number }) {
+// fixedScale이 있으면 그 배율(1 = 칠판 기준 화면 크기)로 고정하고(unbounded면 바깥 상자가 부모 폭에서 잘리지 않아, 부모가 가로로 밀어 보게 한다), 없으면 바깥 상자 폭에 맞춰 maxScale까지 확대·축소한다(maxScale보다 넓으면 상자를 표 폭에 맞춘다).
+export function HistoryBoard({ cards, meta, strokes, snapshotKey, group, sepCompact, fixedScale = null, maxScale = 2, unbounded = false }: { cards: SummaryCard[]; meta: SnapshotMeta; strokes: InkStroke[]; snapshotKey: string; group: BoardGroup; sepCompact: boolean; fixedScale?: number | null; maxScale?: number; unbounded?: boolean }) {
   const slots = productSlotCount(cards);
   const template = boardGridTemplate(slots);
   const labels = cardNumberLabels(cards.map((c) => ({ id: c.id, businessNumber: c.number, separate: c.separate })));
@@ -126,7 +126,7 @@ export function HistoryBoard({ cards, meta, strokes, snapshotKey, group, sepComp
     <div
       ref={outerRef}
       className="main-content-soft overflow-hidden rounded-xl border border-slate-300"
-      style={{ height: innerHeight !== null ? Math.ceil(innerHeight * scale) + 1 : undefined, width: fixedScale ? Math.ceil(innerWidth * fixedScale) + 2 : capped ? Math.ceil(innerWidth * scale) + 2 : undefined, maxWidth: '100%' }}
+      style={{ height: innerHeight !== null ? Math.ceil(innerHeight * scale) + 1 : undefined, width: fixedScale ? Math.ceil(innerWidth * fixedScale) + 2 : capped ? Math.ceil(innerWidth * scale) + 2 : undefined, maxWidth: unbounded ? 'none' : '100%' }}
     >
       <div ref={innerRef} data-board-capture className="relative bg-white" style={{ width: innerWidth, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
         {isSep ? (

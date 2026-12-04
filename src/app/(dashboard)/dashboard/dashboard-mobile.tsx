@@ -1,8 +1,9 @@
 'use client';
 import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { Ban, Check, ChevronDown, GripVertical, ListChecks, PackageX, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Ban, Check, ChevronDown, GripVertical, History, ListChecks, PackageX, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { getProductCustomers, getProductSummary, getTerminalBoxTotals, prepLabelOf, isCardComplete, isUndecidedQuantity, roundLabel, type OrderItem, type OrderRound, type OrderRow } from '@/lib/orders';
 import { BoxDots } from '@/components/box-dots';
 import { DateNav } from '@/components/date-nav';
@@ -211,6 +212,10 @@ export function DashboardMobile(props: DashboardMobileProps) {
               <Plus size={20} strokeWidth={2.5} />
             </button>
           )}
+          {/* 필기 이력(칠판 필기를 시각별로 되돌아보는 읽기 전용 화면). 보기 전용 계정도 쓴다. */}
+          <Link href={`/dashboard/history?date=${orderDate}`} className="dm-hist" aria-label="필기 이력" title="필기 이력">
+            <History size={18} strokeWidth={2.25} />
+          </Link>
           {/* 기본 주문 ↔ 별도 주문(택배 등) 전환. 아래 터미널 칩·진행·상태 필터가 고른 구분에 맞춰 바뀐다. */}
           <Segmented
             label="주문 구분"
@@ -441,6 +446,8 @@ export function DashboardMobile(props: DashboardMobileProps) {
         .dm-seg-wrap { flex: 1; min-width: 0; }
         .dm-add { flex: none; width: var(--chip-h); height: var(--chip-h); border-radius: 999px; border: 0; background: #003057; color: #fff; display: grid; place-items: center; }
         .dm-add:active { opacity: 0.85; }
+        .dm-hist { flex: none; width: var(--chip-h); height: var(--chip-h); border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #003057; display: grid; place-items: center; }
+        .dm-hist:active { background: #f1f5f9; }
         .dm-icon { width: var(--ctl-h); height: var(--ctl-h); border-radius: 999px; border: 1px solid var(--border); background: #fff; display: grid; place-items: center; flex: none; }
         .dm-progress { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 0 0.7rem; height: var(--ctl-h); display: flex; align-items: center; gap: 0.6rem; }
         .dm-progress strong { font-size: var(--fs-md); font-weight: 900; white-space: nowrap; }
