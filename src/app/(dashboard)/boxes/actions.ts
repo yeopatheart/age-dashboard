@@ -12,6 +12,7 @@ export interface BoxFields {
   innerHeightCm: number | null;
   isMulbongBox: boolean;
   isActive: boolean;
+  bundleSize: number | null; // 발주 묶음당 장수(박스 재고). 비어 있으면 null
   notes: string | null;
 }
 
@@ -23,6 +24,7 @@ function boxFieldsError(fields: BoxFields): string | null {
     dimension(fields.innerWidthCm, '가로') ??
     dimension(fields.innerDepthCm, '세로') ??
     dimension(fields.innerHeightCm, '높이') ??
+    (fields.bundleSize !== null && (!Number.isInteger(fields.bundleSize) || fields.bundleSize < 1 || fields.bundleSize > 10000) ? '묶음당 장수는 1~10000 사이의 정수여야 합니다.' : null) ??
     (fields.notes !== null && fields.notes.length > 200 ? '메모는 200자까지 입력할 수 있습니다.' : null)
   );
 }
@@ -39,6 +41,7 @@ export async function createBox(fields: BoxFields): Promise<{ error: string | nu
     inner_height_cm: fields.innerHeightCm,
     is_mulbong_box: fields.isMulbongBox,
     is_active: fields.isActive,
+    bundle_size: fields.bundleSize,
     notes: fields.notes,
   });
   if (error) return { error: error.message };
@@ -60,6 +63,7 @@ export async function updateBox(id: string, fields: BoxFields): Promise<{ error:
       inner_height_cm: fields.innerHeightCm,
       is_mulbong_box: fields.isMulbongBox,
       is_active: fields.isActive,
+      bundle_size: fields.bundleSize,
       notes: fields.notes,
     })
     .eq('id', id);

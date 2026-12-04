@@ -79,3 +79,18 @@ test('boardInkHistoryKeepDays: 범위를 벗어나거나 숫자가 아니면 기
   assert.equal(mergeSettings({ boardInkHistoryKeepDays: 2.4 }).boardInkHistoryKeepDays, 2);
   assert.equal(mergeSettings({ boardInkHistoryKeepDays: 2.6 }).boardInkHistoryKeepDays, 3);
 });
+
+test('boxStockTargetDays: 기본은 5일치, 1~30 정수는 그대로 쓰고 범위 밖은 기본값으로 되돌린다', () => {
+  assert.equal(DEFAULT_SETTINGS.boxStockTargetDays, 5);
+  assert.equal(mergeSettings(null).boxStockTargetDays, 5);
+  for (const d of [1, 5, 7, 30]) assert.equal(mergeSettings({ boxStockTargetDays: d }).boxStockTargetDays, d);
+  for (const bad of [0, 31, -1, 'abc', null]) assert.equal(mergeSettings({ boxStockTargetDays: bad }).boxStockTargetDays, 5);
+  assert.equal(mergeSettings({ boxStockTargetDays: 6.4 }).boxStockTargetDays, 6);
+});
+
+test('boxStockAlertDays: 기본은 2일치, 1~30 정수는 그대로 쓰고 범위 밖은 기본값으로 되돌린다', () => {
+  assert.equal(DEFAULT_SETTINGS.boxStockAlertDays, 2);
+  assert.equal(mergeSettings(null).boxStockAlertDays, 2);
+  for (const d of [1, 2, 3, 30]) assert.equal(mergeSettings({ boxStockAlertDays: d }).boxStockAlertDays, d);
+  for (const bad of [0, 31, -1, 'abc', null]) assert.equal(mergeSettings({ boxStockAlertDays: bad }).boxStockAlertDays, 2);
+});

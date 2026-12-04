@@ -27,6 +27,10 @@ export interface AppSettings {
   boardInkSnapshotEndHour: number;
   // 이력을 보관할 영업일 수. 오늘 이전·당일 날짜 중 이력이 있는 날짜를 최신순으로 N개만 남기고 오래된 날짜의 이력은 지운다(일요일·공휴일처럼 이력 없는 날은 세지 않는다). 키 이름도 DB와 같다(0071).
   boardInkHistoryKeepDays: number;
+  // 박스 재고: 발주할 때 몇 일치 사용량이 되도록 채울지(확보 일수). 부족분 = 확보 일수 × 하루 소진 속도 − (추정 재고 + 도착 예정).
+  boxStockTargetDays: number;
+  // 박스 재고: 재고 일수가 이 값 이하이면 박스 할당 화면에 발주 알림을 띄운다(토요일은 월요일 도착이라 하루를 더한다).
+  boxStockAlertDays: number;
 }
 
 export const BOARD_INK_SNAPSHOT_MINUTES_MIN = 5;
@@ -35,6 +39,10 @@ export const BOARD_INK_SNAPSHOT_HOUR_MIN = 0;
 export const BOARD_INK_SNAPSHOT_HOUR_MAX = 23;
 export const BOARD_INK_HISTORY_KEEP_DAYS_MIN = 1;
 export const BOARD_INK_HISTORY_KEEP_DAYS_MAX = 30;
+export const BOX_STOCK_TARGET_DAYS_MIN = 1;
+export const BOX_STOCK_TARGET_DAYS_MAX = 30;
+export const BOX_STOCK_ALERT_DAYS_MIN = 1;
+export const BOX_STOCK_ALERT_DAYS_MAX = 30;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   sizeTolerancePct: 10,
@@ -51,6 +59,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   boardInkSnapshotStartHour: 4,
   boardInkSnapshotEndHour: 16,
   boardInkHistoryKeepDays: 2,
+  boxStockTargetDays: 5,
+  boxStockAlertDays: 2,
 };
 
 const num = (v: unknown, fallback: number, min: number, max: number) => {
@@ -83,5 +93,8 @@ export function mergeSettings(stored: Record<string, unknown> | null | undefined
     boardInkSnapshotEndHour: Math.round(num(s.boardInkSnapshotEndHour, d.boardInkSnapshotEndHour, BOARD_INK_SNAPSHOT_HOUR_MIN, BOARD_INK_SNAPSHOT_HOUR_MAX)),
     // 영업일 수는 1~30 정수만 쓴다. 범위를 벗어나면 기본값으로 되돌린다.
     boardInkHistoryKeepDays: Math.round(num(s.boardInkHistoryKeepDays, d.boardInkHistoryKeepDays, BOARD_INK_HISTORY_KEEP_DAYS_MIN, BOARD_INK_HISTORY_KEEP_DAYS_MAX)),
+    // 확보 일수는 1~30 정수만 쓴다. 범위를 벗어나면 기본값으로 되돌린다.
+    boxStockTargetDays: Math.round(num(s.boxStockTargetDays, d.boxStockTargetDays, BOX_STOCK_TARGET_DAYS_MIN, BOX_STOCK_TARGET_DAYS_MAX)),
+    boxStockAlertDays: Math.round(num(s.boxStockAlertDays, d.boxStockAlertDays, BOX_STOCK_ALERT_DAYS_MIN, BOX_STOCK_ALERT_DAYS_MAX)),
   };
 }

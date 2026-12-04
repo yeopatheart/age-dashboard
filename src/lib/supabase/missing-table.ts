@@ -33,6 +33,7 @@ const MIGRATION_OF_TABLE: Record<string, string> = {
   order_item_stickers: '0075_order_item_stickers.sql',
   business_stickers: '0076_business_stickers.sql',
   product_highlight_colors: '0078_product_highlight_colors.sql',
+  box_stock_events: '0081_box_stock.sql',
 };
 
 // 오류가 "테이블 없음"이면 그 테이블 이름(못 읽으면 'unknown'), 아니면 null.
