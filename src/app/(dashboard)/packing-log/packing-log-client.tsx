@@ -845,9 +845,9 @@ export function PackingLogClient({
         .pk-merge-title { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 800; color: var(--primary); }
         .pk-merge-group { display: inline-flex; align-items: center; gap: 0.2rem; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; border-radius: 999px; padding: 0.05rem 0.2rem 0.05rem 0.6rem; font-weight: 800; }
         .pk-merge-pick { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: auto; }
-        .pk-to-on { background: var(--primary); color: #fff; }
-        .pk-to-merge { border-color: #059669; color: #047857; }
-        .pk-to-merge:hover:not(:disabled) { background: #059669; color: #fff; }
+        .pk-to.pk-to-on { background: var(--primary); color: #fff; } /* 기본 .pk-to(아래)보다 우선하도록 클래스 둘: 한 개면 뒤에 오는 .pk-to에 덮여 선택 표시가 안 보였다(2026-12-04). */
+        .pk-to.pk-to-merge { border-color: #059669; color: #047857; }
+        .pk-to.pk-to-merge:hover:not(:disabled) { background: #059669; color: #fff; }
         .pk-board { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.65rem 1rem; }
         .pk-pool { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; background: #f8fafc; border: 2px dashed #e2e8f0; border-radius: 12px; padding: 0.4rem 0.6rem; }
         .pk-pool-over { border-color: var(--primary); background: var(--primary-light); }
