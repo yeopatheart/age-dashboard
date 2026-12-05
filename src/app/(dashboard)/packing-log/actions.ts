@@ -8,9 +8,11 @@ import { assignToBoxes, trainModel, type PackingItem } from '@/lib/packing/model
 import { emptyBoxesAllowed, emptyBoxMessage, firstEmptyBoxIndex } from '@/lib/packing/box-rules';
 import { excludedReason } from '@/lib/packing/excluded-items';
 import { compareWithRecommendation, getTodayModel, orderSignature } from '@/lib/packing/server';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { requirePermission } from '@/lib/permissions/access';
 import { normalizeMergeGroups } from '@/lib/box-merge';
 import { missingTable } from '@/lib/supabase/missing-table';
+import { HISTORY_KEEP_DAYS, dimsText, parseSnapshot, snapshotOfRecord, snapshotOfSubmission, type HistoryEventKind, type HistorySnapshot } from '@/lib/packing/history';
 import { loadPackingRows } from '@/lib/packing/load-rows';
 import type { PackingBoxType, PackingBusiness } from '@/lib/packing/types';
 import type { Database } from '@/lib/types/database';
@@ -40,7 +42,7 @@ export async function submitPacking(input: PackingSubmission): Promise<{ error: 
 
   const { data: daily } = await supabase
     .from('daily_businesses')
-    .select('id, order_date, business_id, terminal_id, box_link_id')
+    .select('id, order_date, business_id, terminal_id, box_link_id, merge_groups')
     .eq('id', input.dailyBusinessId)
     .maybeSingle();
   if (!daily) return { error: '업체 주문을 찾지 못했습니다.' };
@@ -219,6 +221,31 @@ export async function submitPacking(input: PackingSubmission): Promise<{ error: 
   });
   if (eventError && missingTable(eventError.message) === null) console.error(`박스 제출 이력 저장 실패: ${eventError.message}`);
 
+  // 박스 할당 이력(0080): 이 제출의 구성 전체를 남긴다. 합포장은 화면에서 건드렸을 때만 input에 있으므로, 없으면 저장돼 있던 묶음이 그대로다.
+  await recordAssignHistory(supabase, {
+    dailyBusinessId: daily.id,
+    orderDate: daily.order_date,
+    businessName: business?.name ?? '',
+    event: 'submit',
+    userId,
+    snapshot: snapshotOfSubmission({
+      boxes: input.boxes.map((box) => {
+        const b = boxById.get(box.boxId)!;
+        return {
+          name: b.name,
+          dims: dimsText(b.inner_width_cm, b.inner_depth_cm, b.inner_height_cm),
+          isMulbong: b.is_mulbong_box,
+          items: box.items.map((it) => {
+            const item = itemById.get(it.orderItemId)!;
+            return { productName: item.product_name_raw, unit: item.unit, quantity: it.quantity };
+          }),
+        };
+      }),
+      mergeGroups: input.mergeGroups ?? daily.merge_groups,
+      itemsVerified: input.boxes.length === 1 || input.itemsVerified,
+    }),
+  });
+
   // 박스 수가 줄었으면 번호가 넘는 옛 라벨 행을 정리한다(남겨 두면 상차 현황이 "2/3"에서 멈춘다 — 상차 화면은 라벨 행 수로 센다).
   // 이전 제출 기록이 없어도 한다: 기록을 삭제한 뒤 박스를 줄여 다시 제출하면 기록은 없지만 옛 라벨 행은 남아 있다(2026-11-15 점검 B-1).
   const { error: staleLabelError } = await supabase.from('box_labels').delete().eq('daily_business_id', daily.id).gt('seq', input.boxes.length);
@@ -325,21 +352,95 @@ export async function assignItemsToBoxes(input: {
 }
 
 export async function deletePackingRecord(dailyBusinessId: string): Promise<{ error: string | null }> {
-  await requirePermission('packing:delete');
+  const access = await requirePermission('packing:delete');
   const supabase = await createClient();
-  const { data: daily } = await supabase.from('daily_businesses').select('order_date, box_link_id').eq('id', dailyBusinessId).maybeSingle();
+  const { data: daily } = await supabase.from('daily_businesses').select('order_date, box_link_id, merge_groups').eq('id', dailyBusinessId).maybeSingle();
   if (daily) {
     const dateError = editableDateError(daily.order_date, (await loadAppSettings(supabase)).allowPastOrderEdit, { allowTomorrow: true });
     if (dateError) return { error: dateError };
   }
+  // 지우기 전에 기록을 읽어 두고(이력에 "무엇을 지웠는지" 남긴다), 지운 뒤에 이력을 쌓는다. 읽기에 실패해도 삭제는 막지 않는다.
+  const previous = await snapshotPackingRecord(supabase, dailyBusinessId);
   const { error } = await supabase.from('packing_records').delete().eq('daily_business_id', dailyBusinessId);
   if (error) return { error: error.message };
+  if ('error' in previous) console.error(`박스 할당 이력(삭제) 준비 실패: ${previous.error}`);
+  else if (previous.snapshot && daily) {
+    await recordAssignHistory(supabase, {
+      dailyBusinessId,
+      orderDate: daily.order_date,
+      businessName: previous.snapshot.record.business_name,
+      event: 'delete',
+      userId: access.userId,
+      snapshot: snapshotOfRecord(previous.snapshot.boxes, previous.snapshot.items, daily.merge_groups, previous.snapshot.record.items_verified),
+    });
+  }
   await supabase.from('daily_businesses').update({ total_boxes: 1 }).eq('id', dailyBusinessId);
   // 박스 기록을 지우면 박스 수를 알 수 없으므로 고객사 간 합포장 연결(0072)도 푼다.
   if (daily?.box_link_id) await supabase.rpc('unlink_box_pair', { p_id: dailyBusinessId });
   revalidatePath('/packing-log');
   revalidatePath('/dashboard');
   return { error: null };
+}
+
+// 박스 할당 이력(0080) 한 줄을 쌓고, 3일이 지난 줄을 지운다. 이 테이블은 공용 타입(database.ts)에 없어서 타입 없는 클라이언트로 쓴다(필기 이력과 같은 방식).
+// 이력은 참고 기록이라 실패해도 현장 제출·삭제를 막지 않는다 — 서버 로그에만 남기고, 마이그레이션 전(테이블 없음)에는 조용히 건너뛴다.
+async function recordAssignHistory(
+  supabase: PackingClient,
+  entry: { dailyBusinessId: string; orderDate: string; businessName: string; event: HistoryEventKind; userId: string; snapshot: HistorySnapshot },
+): Promise<void> {
+  const db = supabase as unknown as SupabaseClient;
+  const { error } = await db.from('packing_assign_history').insert({
+    daily_business_id: entry.dailyBusinessId,
+    order_date: entry.orderDate,
+    business_name: entry.businessName,
+    event: entry.event,
+    actor: entry.userId,
+    box_count: entry.snapshot.boxes.length,
+    snapshot: entry.snapshot,
+  });
+  if (error) {
+    if (missingTable(error.message) === null) console.error(`박스 할당 이력 저장 실패: ${error.message}`);
+    return;
+  }
+  const { error: purgeError } = await db.rpc('purge_packing_assign_history');
+  if (purgeError) console.error(`박스 할당 이력 정리 실패: ${purgeError.message}`);
+}
+
+export interface PackingHistoryEntry {
+  id: string;
+  event: HistoryEventKind;
+  at: string; // ISO 시각
+  by: string; // 제출·삭제한 사람 이름
+  snapshot: HistorySnapshot;
+}
+
+// 한 업체의 박스 할당 이력(최근 3일, 최신순). 이력 칸을 펼칠 때 불러온다.
+export async function getPackingHistory(dailyBusinessId: string): Promise<{ entries: PackingHistoryEntry[]; migration: string | null; error: string | null }> {
+  await requirePermission('packing:view');
+  const supabase = await createClient();
+  const db = supabase as unknown as SupabaseClient;
+  const since = new Date(Date.now() - HISTORY_KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await db
+    .from('packing_assign_history')
+    .select('id, event, created_at, actor, snapshot')
+    .eq('daily_business_id', dailyBusinessId)
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (error) {
+    if (missingTable(error.message) !== null) return { entries: [], migration: '0080_packing_assign_history.sql', error: null };
+    return { entries: [], migration: null, error: `이력을 읽지 못했습니다: ${error.message}` };
+  }
+  const rows = (data ?? []) as { id: string; event: string; created_at: string; actor: string | null; snapshot: unknown }[];
+  const actorIds = [...new Set(rows.flatMap((r) => (r.actor ? [r.actor] : [])))];
+  const { data: profiles } = actorIds.length ? await supabase.from('profiles').select('id, display_name').in('id', actorIds) : { data: [] };
+  const nameOf = new Map((profiles ?? []).map((p) => [p.id, p.display_name]));
+  const entries: PackingHistoryEntry[] = rows.flatMap((r) => {
+    const snapshot = parseSnapshot(r.snapshot);
+    if (!snapshot || (r.event !== 'submit' && r.event !== 'delete')) return [];
+    return [{ id: r.id, event: r.event, at: r.created_at, by: (r.actor && nameOf.get(r.actor)) || '알 수 없음', snapshot }];
+  });
+  return { entries, migration: null, error: null };
 }
 
 // 주문 목록의 박스 열을 눌렀을 때 뜨는 박스 할당 팝업이 한 업체의 편집 데이터를 읽는다(박스 할당 화면과 같은 로더).
