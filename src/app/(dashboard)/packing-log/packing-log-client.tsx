@@ -26,6 +26,8 @@ import { prepareBatchLabelPrint } from '../labels/actions';
 import { LabelPrinter, type LabelPrintJob } from '@/components/labels/label-printer';
 import { mergeKey, mergeUids, pruneUidGroups, seqGroupsFromUid, uidGroupsFromSeq, unmergeUids, type UidGroups } from '@/lib/packing/merge-draft';
 import { LabelPanel } from './label-panel';
+import { StockAlertBanner } from './stock-alert-banner';
+import type { StockAlert } from '@/lib/stock/alert';
 import type { LabelConfirmMode } from '@/lib/labels/print-job';
 import { useCan } from '@/components/permissions-context';
 import { DateNav } from '@/components/date-nav';
@@ -105,6 +107,8 @@ export function PackingLogClient({
   embedded = false,
   onSubmitted,
   labelConfirmMode = 'button',
+  stockAlert = null,
+  canOrderStock = false,
 }: {
   orderDate: string;
   today: string;
@@ -117,6 +121,9 @@ export function PackingLogClient({
   onSubmitted?: () => void;
   // 라벨 출력 확정 방식(설정): 'spooler'면 프린터 PC가 인쇄 완료를 알려야 "출력"으로 기록된다.
   labelConfirmMode?: LabelConfirmMode;
+  // 박스 재고 부족 알림(그날 박스 할당을 모두 제출했을 때만 서버가 만든다). 주문 목록의 팝업(embedded)에서는 보이지 않는다.
+  stockAlert?: StockAlert | null;
+  canOrderStock?: boolean;
 }) {
   const router = useRouter();
   // 주문 상품이 모두 취소된 고객사는 박스 할당·라벨 출력이 필요 없어 목록에서 뺀다(업체 수·제출 수·필요 박스에도 세지 않는다).
@@ -563,6 +570,8 @@ export function PackingLogClient({
         </div>
       </div>
       )}
+
+      {!embedded && stockAlert && <StockAlertBanner alert={stockAlert} canOrder={canOrderStock} />}
 
       {!embedded && rows.length > 0 && (
         <div className="pk-needs" aria-label="오늘 필요한 박스">

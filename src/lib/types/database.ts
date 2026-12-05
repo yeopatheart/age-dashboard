@@ -339,6 +339,7 @@ type Box = {
   inner_height_cm: number | null;
   is_mulbong_box: boolean;
   is_active: boolean;
+  bundle_size: number | null;
   created_at: string;
 };
 
@@ -622,6 +623,7 @@ export type Database = {
           inner_height_cm?: number | null;
           is_mulbong_box?: boolean;
           is_active?: boolean;
+          bundle_size?: number | null;
           created_at?: string;
         }
       >;

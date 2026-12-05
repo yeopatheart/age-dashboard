@@ -26,6 +26,7 @@ interface Box {
   inner_height_cm: number | null;
   is_mulbong_box: boolean;
   is_active: boolean;
+  bundle_size: number | null;
 }
 
 interface BoxForm {
@@ -35,10 +36,11 @@ interface BoxForm {
   height: string;
   isMulbongBox: boolean;
   isActive: boolean;
+  bundleSize: string;
   notes: string;
 }
 
-const EMPTY_FORM: BoxForm = { name: '', width: '', depth: '', height: '', isMulbongBox: false, isActive: true, notes: '' };
+const EMPTY_FORM: BoxForm = { name: '', width: '', depth: '', height: '', isMulbongBox: false, isActive: true, bundleSize: '', notes: '' };
 
 function toFields(form: BoxForm): BoxFields {
   return {
@@ -48,6 +50,7 @@ function toFields(form: BoxForm): BoxFields {
     innerHeightCm: form.height.trim() ? parseFloat(form.height) : null,
     isMulbongBox: form.isMulbongBox,
     isActive: form.isActive,
+    bundleSize: form.bundleSize.trim() ? Number(form.bundleSize) : null,
     notes: form.notes.trim() || null,
   };
 }
@@ -65,6 +68,7 @@ const toForm = (b: Box): BoxForm => ({
   height: b.inner_height_cm?.toString() ?? '',
   isMulbongBox: b.is_mulbong_box,
   isActive: b.is_active,
+  bundleSize: b.bundle_size?.toString() ?? '',
   notes: b.notes ?? '',
 });
 
@@ -150,6 +154,7 @@ export function BoxesClient({ boxes }: { boxes: Box[] }) {
       label: '사용',
       render: (b) => <Toggle checked={isActive(b)} onChange={(v) => handleToggleActive(b, v)} label={`${b.name} 사용 여부`} disabled={!canEdit} />,
     },
+    { key: 'bundle', label: '묶음당 장수', render: (b) => (b.bundle_size ? `${b.bundle_size}장` : <span className="ak-muted">미입력</span>) },
     { key: 'notes', label: '메모', render: (b) => (b.notes ? <span className="ak-ellipsis ak-muted">{b.notes}</span> : <span className="ak-muted">—</span>) },
   ];
 
@@ -227,6 +232,10 @@ export function BoxesClient({ boxes }: { boxes: Box[] }) {
               <input className="ak-input" type="number" min="0" step="0.1" placeholder="세로" value={form.depth} onChange={(e) => setForm({ ...form, depth: e.target.value })} />
               <input className="ak-input" type="number" min="0" step="0.1" placeholder="높이" value={form.height} onChange={(e) => setForm({ ...form, height: e.target.value })} />
             </div>
+          </div>
+          <div className="ak-field">
+            <label>묶음당 장수</label>
+            <input className="ak-input" type="number" min="1" step="1" placeholder="예) 50 (발주할 때 한 묶음이 몇 장인지)" value={form.bundleSize} onChange={(e) => setForm({ ...form, bundleSize: e.target.value })} />
           </div>
           <div className="ak-setting">
             <span>물봉용 박스<small>산소 포장(물봉) 전용 박스입니다</small></span>

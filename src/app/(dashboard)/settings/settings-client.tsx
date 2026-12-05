@@ -3,7 +3,7 @@ import '@/components/admin/admin.css';
 import { useMemo, useState } from 'react';
 import { RotateCcw, Settings as SettingsIcon } from 'lucide-react';
 import { AdminHeader, Toggle, useNotice } from '@/components/admin/admin-kit';
-import { BOARD_INK_HISTORY_KEEP_DAYS_MAX, BOARD_INK_HISTORY_KEEP_DAYS_MIN, BOARD_INK_SNAPSHOT_HOUR_MAX, BOARD_INK_SNAPSHOT_HOUR_MIN, BOARD_INK_SNAPSHOT_MINUTES_MAX, BOARD_INK_SNAPSHOT_MINUTES_MIN, DEFAULT_SETTINGS, type AppSettings } from '@/lib/app-settings';
+import { BOARD_INK_HISTORY_KEEP_DAYS_MAX, BOARD_INK_HISTORY_KEEP_DAYS_MIN, BOARD_INK_SNAPSHOT_HOUR_MAX, BOARD_INK_SNAPSHOT_HOUR_MIN, BOARD_INK_SNAPSHOT_MINUTES_MAX, BOARD_INK_SNAPSHOT_MINUTES_MIN, BOX_STOCK_ALERT_DAYS_MAX, BOX_STOCK_ALERT_DAYS_MIN, BOX_STOCK_TARGET_DAYS_MAX, BOX_STOCK_TARGET_DAYS_MIN, DEFAULT_SETTINGS, type AppSettings } from '@/lib/app-settings';
 import { shareTemplateError, type ScanShareTemplate } from '@/lib/scan-share-template';
 import { describeSizeSpec, parseSizeSpec } from '@/lib/size-spec';
 import { reapplySizeSpecs, saveSettings } from './actions';
@@ -27,6 +27,8 @@ export function SettingsClient({ initial }: { initial: AppSettings }) {
     boardInkSnapshotStartHour: String(initial.boardInkSnapshotStartHour),
     boardInkSnapshotEndHour: String(initial.boardInkSnapshotEndHour),
     boardInkHistoryKeepDays: String(initial.boardInkHistoryKeepDays),
+    boxStockTargetDays: String(initial.boxStockTargetDays),
+    boxStockAlertDays: String(initial.boxStockAlertDays),
   });
   const [allowPast, setAllowPast] = useState(initial.allowPastOrderEdit);
   const [scanShare, setScanShare] = useState<ScanShareTemplate>(initial.scanShare);
@@ -51,6 +53,8 @@ export function SettingsClient({ initial }: { initial: AppSettings }) {
       boardInkSnapshotStartHour: parseFloat(form.boardInkSnapshotStartHour),
       boardInkSnapshotEndHour: parseFloat(form.boardInkSnapshotEndHour),
       boardInkHistoryKeepDays: parseFloat(form.boardInkHistoryKeepDays),
+      boxStockTargetDays: parseFloat(form.boxStockTargetDays),
+      boxStockAlertDays: parseFloat(form.boxStockAlertDays),
     }),
     [form, allowPast, scanShare],
   );
@@ -73,6 +77,8 @@ export function SettingsClient({ initial }: { initial: AppSettings }) {
   const endHourValid = hourValid(draft.boardInkSnapshotEndHour);
   const windowValid = startHourValid && endHourValid;
   const keepDaysValid = Number.isInteger(draft.boardInkHistoryKeepDays) && draft.boardInkHistoryKeepDays >= BOARD_INK_HISTORY_KEEP_DAYS_MIN && draft.boardInkHistoryKeepDays <= BOARD_INK_HISTORY_KEEP_DAYS_MAX;
+  const targetDaysValid = Number.isInteger(draft.boxStockTargetDays) && draft.boxStockTargetDays >= BOX_STOCK_TARGET_DAYS_MIN && draft.boxStockTargetDays <= BOX_STOCK_TARGET_DAYS_MAX;
+  const alertDaysValid = Number.isInteger(draft.boxStockAlertDays) && draft.boxStockAlertDays >= BOX_STOCK_ALERT_DAYS_MIN && draft.boxStockAlertDays <= BOX_STOCK_ALERT_DAYS_MAX;
   // 입력한 시간대를 한 줄로 풀어 써서 보여 준다(같으면 하루 종일, 시작이 크면 자정을 넘김).
   const windowText = !windowValid
     ? ''
@@ -105,6 +111,8 @@ export function SettingsClient({ initial }: { initial: AppSettings }) {
       boardInkSnapshotStartHour: String(DEFAULT_SETTINGS.boardInkSnapshotStartHour),
       boardInkSnapshotEndHour: String(DEFAULT_SETTINGS.boardInkSnapshotEndHour),
       boardInkHistoryKeepDays: String(DEFAULT_SETTINGS.boardInkHistoryKeepDays),
+      boxStockTargetDays: String(DEFAULT_SETTINGS.boxStockTargetDays),
+      boxStockAlertDays: String(DEFAULT_SETTINGS.boxStockAlertDays),
     });
     setAllowPast(DEFAULT_SETTINGS.allowPastOrderEdit);
     setScanShare(DEFAULT_SETTINGS.scanShare);
@@ -228,6 +236,21 @@ export function SettingsClient({ initial }: { initial: AppSettings }) {
       </section>
 
       <section className="st-card">
+        <h2 className="st-title">박스 재고</h2>
+        <label className="ak-field">
+          <span>발주 알림을 띄우는 기준 (재고 일수)</span>
+          <input className="ak-input" type="number" inputMode="numeric" min={BOX_STOCK_ALERT_DAYS_MIN} max={BOX_STOCK_ALERT_DAYS_MAX} step="1" value={form.boxStockAlertDays} onChange={set('boxStockAlertDays')} disabled={!canEdit} />
+          <small>{alertDaysValid ? `${BOX_STOCK_ALERT_DAYS_MIN}~${BOX_STOCK_ALERT_DAYS_MAX}일. 재고 일수가 이 값 이하인 종류가 있으면 박스 할당을 모두 제출한 뒤 박스 할당 화면 위에 알립니다(토요일은 월요일 도착이라 하루를 더합니다). 기본 ${DEFAULT_SETTINGS.boxStockAlertDays}일치.` : `${BOX_STOCK_ALERT_DAYS_MIN}~${BOX_STOCK_ALERT_DAYS_MAX} 사이의 정수(일)로 입력해 주세요.`}</small>
+        </label>
+        <p className="st-desc">박스를 발주할 때 몇 일치 사용량이 되도록 채울지 정합니다. 부족한 수량은 확보 일수 × 하루 소진 속도 − (추정 재고 + 도착 예정)으로 계산하고 묶음 단위로 올립니다.</p>
+        <label className="ak-field">
+          <span>발주 때 채울 일수 (확보 일수)</span>
+          <input className="ak-input" type="number" inputMode="numeric" min={BOX_STOCK_TARGET_DAYS_MIN} max={BOX_STOCK_TARGET_DAYS_MAX} step="1" value={form.boxStockTargetDays} onChange={set('boxStockTargetDays')} disabled={!canEdit} />
+          <small>{targetDaysValid ? `${BOX_STOCK_TARGET_DAYS_MIN}~${BOX_STOCK_TARGET_DAYS_MAX}일. 기본 ${DEFAULT_SETTINGS.boxStockTargetDays}일치.` : `${BOX_STOCK_TARGET_DAYS_MIN}~${BOX_STOCK_TARGET_DAYS_MAX} 사이의 정수(일)로 입력해 주세요.`}</small>
+        </label>
+      </section>
+
+      <section className="st-card">
         <h2 className="st-title">과거 날짜 편집</h2>
         <p className="st-desc">켜면 오늘 이전 날짜의 주문도 오늘과 똑같이 입력·수정·취소·삭제할 수 있고, 박스 할당도 고칠 수 있습니다. 주문 입력 화면에는 날짜 선택칸이 생깁니다. 미래 날짜는 항상 막힙니다.</p>
         <div className="st-row">
@@ -242,7 +265,7 @@ export function SettingsClient({ initial }: { initial: AppSettings }) {
         <span className="ak-spacer" />
         {error && <span className="ak-error">{error}</span>}
         {notice && <span className="ak-notice">{notice}</span>}
-        <button className="ak-btn ak-btn-primary" onClick={save} disabled={!canEdit || busy || !numbersValid || !shareValid || !snapshotValid || !windowValid || !keepDaysValid}>저장</button>
+        <button className="ak-btn ak-btn-primary" onClick={save} disabled={!canEdit || busy || !numbersValid || !shareValid || !snapshotValid || !windowValid || !keepDaysValid || !targetDaysValid || !alertDaysValid}>저장</button>
       </div>
 
       <style>{`
