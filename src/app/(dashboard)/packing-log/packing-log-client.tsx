@@ -26,6 +26,7 @@ import { prepareBatchLabelPrint } from '../labels/actions';
 import { LabelPrinter, type LabelPrintJob } from '@/components/labels/label-printer';
 import { mergeKey, mergeUids, pruneUidGroups, seqGroupsFromUid, uidGroupsFromSeq, unmergeUids, type UidGroups } from '@/lib/packing/merge-draft';
 import { LabelPanel } from './label-panel';
+import { HistoryPanel } from './history-panel';
 import { StockAlertBanner } from './stock-alert-banner';
 import type { StockAlert } from '@/lib/stock/alert';
 import type { LabelConfirmMode } from '@/lib/labels/print-job';
@@ -766,6 +767,7 @@ export function PackingLogClient({
                 </div>
 
                 {can('packing:print') && !selected.parcel && <LabelPanel key={selected.id} dailyBusinessId={selected.id} boxCount={selected.submitted?.boxes.length ?? 0} boxTypes={selected.submitted?.boxes.map((b) => b.boxName) ?? []} />}
+                <HistoryPanel key={`history-${selected.id}`} dailyBusinessId={selected.id} version={selected.submitted?.submittedAt ?? ''} />
               </section>
 
               <DragOverlay>
