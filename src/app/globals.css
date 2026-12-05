@@ -386,3 +386,8 @@ body {
 @supports (overflow-clip-margin: 1px) {
   .stk-clip { overflow: clip; overflow-clip-margin: 14px; }
 }
+
+/* 칠판(터치 화면)의 주문 목록에서는 글자 선택을 끈다. 글자 위를 꾹 누르면 선택이 시작돼 클릭이 안 들어오기 때문이다(dashboard-client.tsx가 body에 붙인다).
+   입력칸·메모칸은 계속 글자를 고르고 칠 수 있게 예외로 둔다. */
+.touch-board { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.touch-board input, .touch-board textarea, .touch-board [contenteditable="true"] { -webkit-user-select: text; user-select: text; }

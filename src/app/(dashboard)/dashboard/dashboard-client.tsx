@@ -932,6 +932,13 @@ export function DashboardClient({
     if (active) setStickerMode(false);
   }, []);
   const penAvailable = useTouchDesktop(searchParams.get('pen'));
+  // 칠판(터치 화면)에서 글자 위를 꾹 누르면 글자 선택이 시작돼 손을 뗄 때 클릭이 안 들어온다. 터치 화면에서만 이 화면 전체의 글자 선택을 끈다(globals.css .touch-board).
+  // 꾹 누르기 기능(합포장 연결·펜 설정)은 선택과 무관한 타이머라 그대로다. 마우스를 쓰는 PC는 해당되지 않아 글자 복사가 된다.
+  useEffect(() => {
+    if (!penAvailable) return;
+    document.body.classList.add('touch-board');
+    return () => document.body.classList.remove('touch-board');
+  }, [penAvailable]);
   const [inkHidden, setInkHidden] = useLocalFlag(INK_HIDDEN_KEY);
   const hydrated = useHydrated(); // 펜 그림 층은 렌더 중 window를 읽으므로 서버에서는 그리지 않는다
   const readOnly = penActive || stickerMode || (isPast && !allowPast) || !can('dashboard:edit');
