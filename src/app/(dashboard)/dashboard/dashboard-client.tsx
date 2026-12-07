@@ -3,7 +3,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, use
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { Check, GripVertical, Plus, Pencil, X, Inbox, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Ellipsis, Highlighter, History, LayoutGrid, Monitor, PenLine, TriangleAlert, Truck } from 'lucide-react';
+import { Check, GripVertical, Plus, Pencil, X, Inbox, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Highlighter, History, LayoutGrid, Monitor, PenLine, TriangleAlert, Truck } from 'lucide-react';
 import { businessIdsInBothRounds, isCardCancelled, prepLabelOf, prepOf, type Prep, roundLabel, getProductSummary, getProductCustomers, getTerminalBoxTotals, isCardComplete, isUndecidedQuantity, type OrderItem, type OrderRow, type ProductSummaryRow, type ChangeStatus, type OrderRound } from '@/lib/orders';
 import { terminalBadgeProps, terminalDotProps, type TerminalColorMap } from '@/lib/terminal-color';
 import { resolveColors, softenColors } from '@/lib/color-palette';
@@ -1409,28 +1409,6 @@ export function DashboardClient({
   const [monitorMenuOpen, setMonitorMenuOpen] = useState(false);
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
 
-  // 별도 주문(택배) 고객의 정산용 엑셀(.xlsx)을 내려받는다. 양식은 src/lib/export/settlement.ts. 엑셀 라이브러리는 클릭할 때만 불러온다.
-  const [exporting, setExporting] = useState(false);
-  const exportOrders = async () => {
-    if (exporting) return;
-    if (separateRows.length === 0) {
-      window.alert('내려받을 별도 주문(택배) 고객이 없습니다. 터미널 관리에서 별도 주문으로 지정한 터미널의 주문이 이 파일에 담깁니다.');
-      return;
-    }
-    setExporting(true);
-    try {
-      const { buildSettlementLines, buildSettlementWorkbook } = await import('@/lib/export/settlement');
-      const blob = await buildSettlementWorkbook(buildSettlementLines(separateRows, items, orderDate), orderDate);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `정산_${orderDate}.xlsx`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    } finally {
-      setExporting(false);
-    }
-  };
-
   // 강조 상품: 날짜별로 DB에 저장해서 PC와 TV가 같은 선택을 본다. 누르는 즉시 화면에 반영하고 저장은 뒤에서 한다.
   const [hlOpen, setHlOpen] = useState(false);
   const [, startHlTransition] = useTransition();
@@ -2065,18 +2043,6 @@ export function DashboardClient({
                   )}
                   <button
                     role="menuitem"
-                    disabled={mainRows.length === 0}
-                    onClick={() => {
-                      setActionMenuOpen(false);
-                      void exportOrders();
-                    }}
-                    className="w-full h-11 px-3 flex items-center gap-2 rounded-lg text-sm font-bold text-left text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
-                    title="정산용 엑셀 다운로드 — 별도 주문(택배) 고객"
-                  >
-                    <Download className="w-4 h-4" />정산용 엑셀 다운로드
-                  </button>
-                  <button
-                    role="menuitem"
                     onClick={() => {
                       setActionMenuOpen(false);
                       router.push('/dashboard/history');
@@ -2099,7 +2065,7 @@ export function DashboardClient({
       <div
         className="flex-1 min-w-0 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col overflow-hidden relative"
         // 모니터 1·2는 표 폭이 [고정 열 + 상품 열 수 × 최대 폭 + 테두리]를 넘지 않게 한다(열 폭 상한과 같은 기준).
-        style={isSplitMode ? { maxWidth: productGridFixedWidth(nameColumn, terminalColumn) + productSlotCount * PRODUCT_COLUMN_MAX + 2 } : undefined}
+        style={isSplitMode && rows.length > 0 ? { maxWidth: productGridFixedWidth(nameColumn, terminalColumn) + productSlotCount * PRODUCT_COLUMN_MAX + 2 } : undefined}
       >
         {/* 전체 주문이 0건일 땐 어느 모니터를 보든 이유가 같으므로(범위 문제가 아니라 주문
             자체가 없는 것) 병합보기와 같은 일반 문구를 쓴다. 전체엔 주문이 있는데 이 모니터
@@ -2118,10 +2084,20 @@ export function DashboardClient({
         {/* 주문이 하나도 없으면 빈 표(머리줄·빈 행)를 보여 주지 않고 문구만 보인다. 표는 숨기기만 하고 그대로 두어서(hidden),
             주문이 생겨 다시 보일 때 크기 관찰자(ResizeObserver)가 표 높이를 새로 재도록 한다. */}
         {rows.length === 0 && (
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 text-slate-400">
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-slate-400">
             <Inbox className="w-8 h-8 text-slate-300" strokeWidth={1.5} />
             <p className="text-sm font-medium">주문이 없습니다</p>
-            <p className="text-xs text-slate-400">&apos;새 주문 추가&apos; 버튼을 누르거나, &apos;주문 입력&apos; 메뉴에서 카카오톡 메시지로 등록하세요</p>
+            <p className="text-xs text-slate-400 max-w-sm leading-relaxed break-keep">&apos;새 주문 추가&apos; 버튼을 누르거나, &apos;주문 입력&apos; 메뉴에서 카카오톡 메시지로 등록하세요</p>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => setAddOrderModal(true)}
+                className="mt-2 min-h-11 px-5 rounded-lg text-sm font-bold text-white shadow-sm hover:opacity-90 transition-opacity"
+                style={{ backgroundColor: 'var(--soft-head, #003057)' }}
+              >
+                새 주문 추가
+              </button>
+            )}
           </div>
         )}
         <div ref={scrollRef} className={`flex-1 min-h-0 overflow-x-auto ${rows.length === 0 ? 'hidden' : ''} ${isSplitMode ? 'overflow-y-hidden' : 'overflow-y-auto'}`}>
