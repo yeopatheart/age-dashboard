@@ -194,7 +194,7 @@ test('needsMigration: 이력 테이블·열이 없을 때만 안내한다', () =
   assert.equal(needsMigration('relation "other_table" does not exist'), false);
 });
 
-import { buildTimePoints, groupSnapshotsAt, groupsAt, snapshotAt } from './ink/history-timeline.ts';
+import { buildTimePoints, groupSnapshotsAt, groupsAt, pickGroup, snapshotAt } from './ink/history-timeline.ts';
 import type { SnapshotInfo } from './ink/history-queries.ts';
 
 const snap = (id: number, monitor: string, at: string, reason: 'interval' | 'drop' = 'interval', extra: Partial<SnapshotInfo> = {}): SnapshotInfo => ({
@@ -266,4 +266,19 @@ test('sepInnerWidth: 필기가 쓰일 때의 줄 폭(가장 많은 값)을 따�
   assert.equal(sepInnerWidth([st('row:a', 900), st('row:b', 1000)], 4, true), 1000); // 같은 수면 넓은 쪽
   assert.equal(sepInnerWidth([st('row:a', 300), st('row:b', 5000)], 4, true), SEP_COMPACT_DEFAULT_WIDTH); // 범위 밖(500~1600) 값은 버린다
   assert.equal(sepInnerWidth([st('row:a', 700)], 12, true), 44 + 76 + 150 + 64 + 12 * 104); // 열이 많으면 최소 폭 이상
+});
+
+test('pickGroup: 탭이 둘이면 버스 주문이 먼저 선택되고, 주소로 고른 묶음은 그대로 따른다', () => {
+  assert.equal(pickGroup(undefined, ['bus', 'sep']), 'bus');
+  assert.equal(pickGroup('', ['bus', 'sep']), 'bus');
+  assert.equal(pickGroup('garbage', ['bus', 'sep']), 'bus'); // 이상한 값은 기본값
+  assert.equal(pickGroup('sep', ['bus', 'sep']), 'sep'); // 사용자가 별도 주문 탭을 눌러 주소에 담긴 경우
+  assert.equal(pickGroup('bus', ['bus', 'sep']), 'bus');
+});
+
+test('pickGroup: 고른 묶음이 그 시각에 없으면 버스 주문, 버스 주문 기록이 없으면 있는 묶음', () => {
+  assert.equal(pickGroup('sep', ['bus']), 'bus');
+  assert.equal(pickGroup(undefined, ['sep']), 'sep');
+  assert.equal(pickGroup('bus', ['sep']), 'sep');
+  assert.equal(pickGroup(undefined, []), undefined);
 });
