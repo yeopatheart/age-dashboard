@@ -24,7 +24,7 @@ import { hiddenRowCount, rowLayout } from '@/lib/monitor-rows';
 import { chromeFor } from '@/lib/compact-chrome';
 import { nameColumnWidth, terminalChipFontPx, terminalColumnWidth, type NameColumnEntry } from '@/lib/name-column';
 import { cardNumberLabels } from '@/lib/card-number';
-import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES, highlightColorOf, highlightSlotUsers, nextHighlightPosition, positionForColor, type DailyHighlight } from '@/lib/highlight-colors';
+import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES, HIGHLIGHT_TEXT_COLORS, highlightShadeOf, highlightShadeStyle, highlightSlotUsers, nextHighlightPosition, positionForColor, type DailyHighlight } from '@/lib/highlight-colors';
 import { BoardStage, type StageInfo } from './board-stage';
 import { BoardEnvReporter } from './board-env-reporter';
 import { useTouchDesktop } from '@/lib/use-touch-desktop';
@@ -1434,10 +1434,10 @@ export function DashboardClient({
       return [...state, { name: action.name, position: nextHighlightPosition(state.map((h) => h.position), highlightMemory[action.name]) }];
     },
   );
-  const hlColor = new Map(hlList.map((h) => [h.name, highlightColorOf(h.position)]));
-  // 강조 상품은 이름만 색을 바꾼다(주문 목록과 별도 주문 팝업 모두). 취소·포장 완료 칸은 상태 표시(취소선, 회색)가 우선한다.
-  const highlightColorOfItem = (item: { productName: string; changeStatus: ChangeStatus; isPacked: boolean }) =>
-    item.changeStatus !== 'cancelled' && !item.isPacked ? hlColor.get(item.productName) : undefined;
+  const hlShade = new Map(hlList.map((h) => [h.name, highlightShadeOf(h.position)]));
+  // 강조 상품은 이름 뒤에 색 음영을 깐다(주문 목록과 별도 주문 팝업 모두). 취소·포장 완료 칸은 상태 표시(취소선, 회색)가 우선한다.
+  const highlightShadeOfItem = (item: { productName: string; changeStatus: ChangeStatus; isPacked: boolean }) =>
+    item.changeStatus !== 'cancelled' && !item.isPacked ? hlShade.get(item.productName) : undefined;
   const hlProducts = (() => {
     const counts = new Map<string, number>();
     // 강조 색은 일반 주문 표에만 적용되므로 일반 주문 상품만 고르게 한다.
@@ -1960,7 +1960,8 @@ export function DashboardClient({
                   </div>
                   {hlProducts.length === 0 && <p className="px-2 py-3 text-xs text-slate-400">이 날짜에 주문된 상품이 없습니다.</p>}
                   {hlProducts.map(({ name, count }) => {
-                    const color = hlColor.get(name);
+                    const shade = hlShade.get(name);
+                    const color = shade?.background;
                     const picking = hlPickFor === name;
                     const slotUsers = picking ? highlightSlotUsers(hlList, name) : null;
                     return (
@@ -1969,11 +1970,11 @@ export function DashboardClient({
                         <div className="flex items-center gap-1">
                           <button type="button" role="checkbox" aria-checked={!!color} aria-label={`${name} 강조`} onClick={() => toggleHl(name, !color)} className="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-md hover:bg-slate-100">
                             <span className="w-5 h-5 rounded border flex items-center justify-center" style={color ? { background: color, borderColor: color } : { borderColor: '#cbd5e1' }}>
-                              {color && <Check className="w-3.5 h-3.5 text-white" strokeWidth={4} />}
+                              {shade && <Check className="w-3.5 h-3.5" style={{ color: shade.text }} strokeWidth={4} />}
                             </span>
                           </button>
                           <button type="button" onClick={() => setHlPickFor(picking ? null : name)} aria-expanded={picking} title="색 고르기" className={`flex-1 min-w-0 h-10 flex items-center gap-2 px-2 rounded-md text-left ${picking ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>
-                            <span className="text-sm font-semibold truncate" style={color ? { color } : undefined}>{name}</span>
+                            <span className="text-sm font-semibold truncate" style={shade ? highlightShadeStyle(shade) : undefined}>{name}</span>
                             <span className="ml-auto text-xs text-slate-400 flex-shrink-0">{count}곳</span>
                           </button>
                         </div>
@@ -1984,7 +1985,7 @@ export function DashboardClient({
                               return (
                                 <button key={c} type="button" onClick={() => pickHlColor(name, slot)} aria-label={users ? `${HIGHLIGHT_COLOR_NAMES[slot]}, ${users.join(', ')} 사용 중` : HIGHLIGHT_COLOR_NAMES[slot]} aria-pressed={c === color} title={users ? `${users.join(', ')} 사용 중` : HIGHLIGHT_COLOR_NAMES[slot]} className={`min-w-0 flex flex-col items-center pt-1 rounded-md border-2 ${c === color ? 'border-slate-800 bg-white' : 'border-transparent hover:bg-white'}`}>
                                   <span className="w-7 h-7 rounded-full flex items-center justify-center" style={{ background: c }}>
-                                    {c === color && <Check className="w-4 h-4 text-white" strokeWidth={4} />}
+                                    {c === color && <Check className="w-4 h-4" style={{ color: HIGHLIGHT_TEXT_COLORS[slot] }} strokeWidth={4} />}
                                   </span>
                                   {/* 다른 상품이 쓰는 색에는 그 상품명을 적는다. 빈 칸도 같은 높이를 차지해 줄이 들쑥날쑥하지 않게 한다. */}
                                   <span className="w-full px-0.5 truncate text-center text-xs leading-5 text-slate-600">{users ? (users.length > 1 ? `${users.length}개` : users[0]) : '\u00a0'}</span>
@@ -2257,7 +2258,7 @@ export function DashboardClient({
                       }
 
                       const { bg, border, text } = getItemStyle(item.changeStatus, item.isPacked, item.unshippedQuantity, item.quantity);
-                      const highlightColor = highlightColorOfItem(item);
+                      const highlightShade = highlightShadeOfItem(item);
                       const suffixParts: string[] = [];
                       if (item.secondaryWeightKg != null) suffixParts.push(`${item.secondaryWeightKg}kg`);
                       if (item.sizeRequest) suffixParts.push(item.sizeRequest);
@@ -2287,7 +2288,7 @@ export function DashboardClient({
                               // 크기로 잡혀서, 작은 글자 단계에서 글자가 칩 아래쪽으로 치우친다.
                               style={{ fontSize: 'var(--pq)', lineHeight: 'var(--pl, 1.15)', maxHeight: pillInnerHeight, transform: 'translateY(var(--pshift, 0px))' }}
                             >
-                              <span className={highlightColor ? 'font-black' : `font-bold ${text}`} style={{ fontSize: 'var(--pn)', ...(highlightColor ? { color: highlightColor } : {}) }}>{item.productName}</span>
+                              <span className={highlightShade ? 'font-black' : `font-bold ${text}`} style={{ fontSize: 'var(--pn)', ...(highlightShade ? highlightShadeStyle(highlightShade) : {}) }}>{item.productName}</span>
                               {isUndecidedQuantity(item) ? (
                                 <span className="whitespace-nowrap rounded bg-amber-100 px-1 font-black text-amber-700" style={{ fontSize: 'var(--pn)' }} title="주문에서 수량을 못 찾았습니다. 수정에서 수량을 채워 주세요">수량 미정</span>
                               ) : (
@@ -2436,7 +2437,7 @@ export function DashboardClient({
                         return <div key={slotIndex} className="border-r border-slate-100 last:border-r-0" />;
                       }
                       const { bg, border, text } = getItemStyle(item.changeStatus, item.isPacked, item.unshippedQuantity, item.quantity);
-                      const highlightColor = highlightColorOfItem(item);
+                      const highlightShade = highlightShadeOfItem(item);
                       const suffixParts: string[] = [];
                       if (item.secondaryWeightKg != null) suffixParts.push(`${item.secondaryWeightKg}kg`);
                       if (item.sizeRequest) suffixParts.push(item.sizeRequest);
@@ -2444,7 +2445,7 @@ export function DashboardClient({
                       return (
                         <div key={item.id} className={`border-r border-slate-100 last:border-r-0 ${SEP_ROW.cell} flex min-w-0`}>
                           <div data-chip={item.id} className={`relative w-full ${SEP_ROW.chip} flex flex-wrap items-center justify-start content-center gap-x-1 px-1 rounded border text-xs text-left break-keep [overflow-wrap:anywhere] shadow-sm ${bg} ${border} ${text} ${readOnly ? '' : 'cursor-pointer'}`} onClick={() => !readOnly && handleTogglePacked(item)}>
-                            <span className={highlightColor ? 'font-black' : 'font-bold'} style={highlightColor ? { color: highlightColor } : undefined}>{item.productName}</span>
+                            <span className={highlightShade ? 'font-black' : 'font-bold'} style={highlightShade ? highlightShadeStyle(highlightShade) : undefined}>{item.productName}</span>
                             {isUndecidedQuantity(item) ? (
                               <span className="rounded bg-amber-100 px-1 font-black text-amber-700 whitespace-nowrap">수량 미정</span>
                             ) : (
