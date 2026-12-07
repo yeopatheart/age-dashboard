@@ -36,6 +36,13 @@ export function buildTimePoints(infos: readonly SnapshotInfo[]): TimePoint[] {
     }));
 }
 
+// 탭의 기본 선택(2026-12-06, 사용자 요청): 주소로 고른 묶음이 있으면 그것, 아니면 버스 주문(탭이 둘일 때 버스 주문이 먼저 보인다),
+// 버스 주문 기록이 없으면 있는 묶음 중 첫 번째. 급감이 있었던 묶음을 먼저 보여 주던 규칙은 탭의 "급감" 표시로 바꿨다(page.tsx).
+export function pickGroup(requested: string | undefined, available: readonly BoardGroup[]): BoardGroup | undefined {
+  if ((requested === 'bus' || requested === 'sep') && available.includes(requested)) return requested;
+  return available.includes('bus') ? 'bus' : available[0];
+}
+
 // endMs 시각까지 기록이 있던 묶음(그 시각에 존재한 화면).
 export function groupsAt(infos: readonly SnapshotInfo[], endMs: number): BoardGroup[] {
   return sortGroups(infos.filter((i) => capturedMs(i) <= endMs).map((i) => groupOfMonitor(i.monitor)));

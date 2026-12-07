@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AlertTriangle, ArrowLeft, History as HistoryIcon, Info, TriangleAlert } from 'lucide-react';
 import { Segmented } from '@/components/segmented';
 import { fetchDaySnapshots, fetchHistoryIndex, fetchSnapshot } from '@/lib/ink/history-queries';
-import { buildTimePoints, groupSnapshotsAt, groupsAt } from '@/lib/ink/history-timeline';
+import { buildTimePoints, groupSnapshotsAt, groupsAt, pickGroup } from '@/lib/ink/history-timeline';
 import { cardsOfGroup, driftMinutes, formatKst, groupLabel, isSepCompact, kstTime, type BoardGroup } from '@/lib/ink/history-view';
 import { todayKST } from '@/lib/order-date';
 import { requireMenu } from '@/lib/permissions/access';
@@ -118,7 +118,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   const selIndex = Math.max(0, points.findIndex((p) => String(p.key) === t));
   const selPoint = points[selIndex];
   const groups = groupsAt(infos, selPoint.endMs); // 이 시각에 기록이 있던 묶음만
-  const selGroup: BoardGroup = (g === 'bus' || g === 'sep') && groups.includes(g) ? g : selPoint.dropGroups[0] ?? selPoint.groups[0] ?? groups[0];
+  const selGroup: BoardGroup = pickGroup(g, groups) ?? selPoint.groups[0];
   const snaps = groupSnapshotsAt(infos, selGroup, selPoint.endMs);
   const loaded = await Promise.all(snaps.map((info) => fetchSnapshot(db, info.id)));
   const snapshots = loaded.flatMap((r, i) => (r.ok && r.value ? [{ info: snaps[i], data: r.value }] : []));
@@ -144,7 +144,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   const filename = `필기이력_${selDate}_${label.replaceAll(' ', '')}_${kstTime(capturedMinute).replace(':', '')}.png`;
   const boardReady = cards !== null && cards.length > 0;
 
-  const tabs = <Segmented label="주문 구분" value={selGroup} items={groups.map((gr) => ({ key: gr, label: groupLabel(gr), href: href(selDate, selPoint.key, gr) }))} />;
+  const tabs = <Segmented label="주문 구분" value={selGroup} items={groups.map((gr) => ({ key: gr, label: `${groupLabel(gr)}${selPoint.dropGroups.includes(gr) ? ' · 급감' : ''}`, href: href(selDate, selPoint.key, gr) }))} />;
   const notes = (
     <>
       {snapshots.some((s) => s.info.reason === 'drop') && (
