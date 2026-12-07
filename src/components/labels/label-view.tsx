@@ -7,6 +7,7 @@ const PT_TO_MM = 25.4 / 72;
 const MIN_FONT_MM = 8 * PT_TO_MM; // 줄바꿈하는 고정 문구는 이보다 작게 줄이지 않는다(넘치면 칸에서 잘린다)
 const MIN_SINGLE_LINE_FONT_MM = 4 * PT_TO_MM; // 한 줄 항목(고객명 등)이 최소로 줄어드는 크기
 const LINE_HEIGHT = 1.1;
+const INVERT_PAD_MM = 1; // 반전 칸의 좌우 안쪽 여백: 글자가 검은 바탕 가장자리에 붙지 않게 한다
 
 // 글자가 칸(가로 widthMm × 세로 heightMm)에 들어가도록 글자 크기(mm)를 줄여 맞춘다. 설정한 크기가 상한이다.
 //  - 한 줄 항목(singleLine: 고객명+박스번호, 터미널 등 값 항목): 절대 줄바꿈하지 않고, 한 줄이 칸 폭에 들어가도록 글자 크기만 줄인다.
@@ -114,6 +115,7 @@ export function LabelView({
         }
         const text = elementText(el, data);
         const fontMm = (el.fontSize ?? 12) * PT_TO_MM;
+        const pad = el.invert ? Math.min(INVERT_PAD_MM, el.w / 4) : 0;
         return (
           <div
             key={el.id}
@@ -126,10 +128,12 @@ export function LabelView({
               fontWeight: el.bold ? 800 : 500,
               textAlign: el.align ?? 'left',
               overflow: 'hidden',
+              // 반전: 검은 바탕·흰 글씨. 인쇄에서도 바탕이 빠지지 않는 것은 label-printer의 print-color-adjust: exact 덕분이다.
+              ...(el.invert ? { background: '#000', color: '#fff', paddingLeft: u(pad), paddingRight: u(pad), boxSizing: 'border-box' as const } : {}),
               ...(el.type === 'field' ? { whiteSpace: 'nowrap' as const } : { wordBreak: 'keep-all' as const, overflowWrap: 'anywhere' as const }),
             }}
           >
-            <FitText text={text} widthMm={el.w} heightMm={el.h} nominalMm={fontMm} bold={el.bold === true} unit={unit} singleLine={el.type === 'field'} />
+            <FitText text={text} widthMm={el.w - pad * 2} heightMm={el.h} nominalMm={fontMm} bold={el.bold === true} unit={unit} singleLine={el.type === 'field'} />
           </div>
         );
       })}
