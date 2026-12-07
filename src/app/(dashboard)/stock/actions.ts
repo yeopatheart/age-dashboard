@@ -65,26 +65,26 @@ export interface StockTradeInput {
 }
 
 // 발주 완료(order)·입고(receipt)를 저장한다. 묶음 수를 장수로 바꿔(묶음 수 × 그 시점의 묶음당 장수) 함께 남긴다. 묶음당 장수가 없는 종류는 받지 않는다.
-async function saveTrades(kind: 'order' | 'receipt', input: StockTradeInput): Promise<{ error: string | null }> {
+async function saveTrades(kind: 'order' | 'receipt', input: StockTradeInput): Promise<{ error: string | null; ids: string[] }> {
   const access = await requirePermission('stock:edit');
-  if (!Array.isArray(input.entries) || input.entries.length === 0) return { error: '묶음 수를 하나 이상 입력해 주세요.' };
-  if (input.entries.length > MAX_ENTRIES) return { error: `한 번에 ${MAX_ENTRIES}종류까지 저장할 수 있습니다.` };
+  if (!Array.isArray(input.entries) || input.entries.length === 0) return { error: '묶음 수를 하나 이상 입력해 주세요.', ids: [] };
+  if (input.entries.length > MAX_ENTRIES) return { error: `한 번에 ${MAX_ENTRIES}종류까지 저장할 수 있습니다.`, ids: [] };
   const ids = input.entries.map((e) => e.boxId);
-  if (new Set(ids).size !== ids.length) return { error: '같은 박스 종류가 두 번 들어 있습니다.' };
+  if (new Set(ids).size !== ids.length) return { error: '같은 박스 종류가 두 번 들어 있습니다.', ids: [] };
   for (const e of input.entries) {
-    if (typeof e.boxId !== 'string' || !Number.isInteger(e.bundles) || e.bundles < 1 || e.bundles > MAX_BUNDLES) return { error: `묶음 수는 1~${MAX_BUNDLES} 사이의 정수여야 합니다.` };
+    if (typeof e.boxId !== 'string' || !Number.isInteger(e.bundles) || e.bundles < 1 || e.bundles > MAX_BUNDLES) return { error: `묶음 수는 1~${MAX_BUNDLES} 사이의 정수여야 합니다.`, ids: [] };
   }
 
   const supabase = await createClient();
   const { data: boxes, error: boxError } = await supabase.from('boxes').select('id, name, bundle_size').in('id', ids);
-  if (boxError) return { error: `박스 종류를 읽지 못했습니다: ${boxError.message}` };
+  if (boxError) return { error: `박스 종류를 읽지 못했습니다: ${boxError.message}`, ids: [] };
   const boxById = new Map((boxes ?? []).map((b) => [b.id, b]));
-  if (boxById.size !== ids.length) return { error: '삭제된 박스 종류가 있습니다. 화면을 새로고침해 주세요.' };
+  if (boxById.size !== ids.length) return { error: '삭제된 박스 종류가 있습니다. 화면을 새로고침해 주세요.', ids: [] };
   const missingSize = ids.map((id) => boxById.get(id)).find((b) => !b?.bundle_size);
-  if (missingSize) return { error: `${missingSize.name}: 박스 관리에서 묶음당 장수를 먼저 입력해 주세요.` };
+  if (missingSize) return { error: `${missingSize.name}: 박스 관리에서 묶음당 장수를 먼저 입력해 주세요.`, ids: [] };
 
   const today = todayKST();
-  const { error } = await (supabase as unknown as SupabaseClient).from('box_stock_events').insert(
+  const { data: inserted, error } = await (supabase as unknown as SupabaseClient).from('box_stock_events').insert(
     input.entries.map((e) => {
       const box = boxById.get(e.boxId)!;
       const size = box.bundle_size as number;
@@ -101,13 +101,13 @@ async function saveTrades(kind: 'order' | 'receipt', input: StockTradeInput): Pr
         created_by: access.userId,
       };
     }),
-  );
+  ).select('id');
   if (error) {
-    if (missingTable(error.message) !== null) return { error: '박스 재고 테이블이 아직 없습니다. 마이그레이션 0081_box_stock.sql을 먼저 적용해 주세요.' };
-    return { error: `저장하지 못했습니다: ${error.message}` };
+    if (missingTable(error.message) !== null) return { error: '박스 재고 테이블이 아직 없습니다. 마이그레이션 0081_box_stock.sql을 먼저 적용해 주세요.', ids: [] };
+    return { error: `저장하지 못했습니다: ${error.message}`, ids: [] };
   }
   revalidatePath('/stock');
-  return { error: null };
+  return { error: null, ids: ((inserted ?? []) as { id: string }[]).map((r) => r.id) };
 }
 
 export const saveStockOrders = async (input: StockTradeInput) => saveTrades('order', input);
