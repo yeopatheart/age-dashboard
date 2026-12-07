@@ -1,9 +1,8 @@
-// 주문 목록 "강조할 상품"의 색(2026-11-27, 결정: docs/decisions/2026-11-27-highlight-colors.md). 상품명의 글자색만 바꾼다
-// (색 바탕은 칩과 헷갈려 채택하지 않았다). 칩 바탕에서 읽히는 진한 색 가운데, 서로 그리고 "추가됨(초록)·수정됨(노랑)" 칸의 일반 상품명 글자색과
-// 되도록 먼 색을 골라 앞에서부터 더 확실히 구분되게 놓았다. 색을 바꾸면 highlight-colors.test.ts가 서로의 차이와 대비를 확인한다.
-// 2026-12-01에 6색에서 12색으로 늘렸고, 같은 날 칠판에서 어두운 색(갈색·올리브·와인 …)이 서로 비슷해 보여
-// 색 이름이 분명한 12색으로 바꿨다(docs/decisions/2026-12-02-highlight-palette-distinct.md). 자동 배정은 앞에서부터라,
-// 서로 뚜렷한 색을 앞에 두고 비슷한 쌍(초록·연두, 파랑·남색, 분홍·자홍, 빨강·장미)은 뒤로 보냈다.
+// 주문 목록 "강조할 상품"의 색(2026-11-27, 결정: docs/decisions/2026-11-27-highlight-colors.md).
+// 2026-12-07부터 상품명 글자 뒤에 진한 색 음영을 깔고 글자는 검정·흰색 중 잘 읽히는 쪽으로 쓴다
+// (글자색만 바꾸면 칠판에서 멀리서 구분이 안 됐다: docs/decisions/2026-12-07-highlight-shade.md).
+// 12색은 서로 그리고 칩의 연한 바탕과 최대한 먼 색을 계산해 골랐고, 이름이 분명한 색(빨강·노랑 …)으로만 채웠다.
+// 자동 배정은 앞에서부터라 서로 가장 뚜렷한 6색을 앞에 두었다. 색을 바꾸면 highlight-colors.test.ts가 서로의 차이와 대비를 확인한다.
 // 그날 강조한 상품 하나(daily_product_highlights 한 줄).
 export interface DailyHighlight {
   name: string;
@@ -11,21 +10,23 @@ export interface DailyHighlight {
 }
 
 export const HIGHLIGHT_COLORS = [
-  '#e50501', // 빨강
-  '#0076c0', // 파랑
-  '#038515', // 초록
-  '#891afe', // 보라
-  '#d70f8f', // 분홍
-  '#098075', // 청록
-  '#cd4100', // 주황
-  '#0e68f8', // 남색
-  '#c603d2', // 자홍
-  '#e20352', // 장미
-  '#027c9a', // 하늘
-  '#468001', // 연두
+  '#bb1b1b', // 빨강
+  '#1961b3', // 파랑
+  '#e2c712', // 노랑
+  '#1b6218', // 초록
+  '#1ab6f9', // 하늘
+  '#e25aac', // 분홍
+  '#080f49', // 남색
+  '#089b8c', // 청록
+  '#4a301c', // 갈색
+  '#ef6b06', // 주황
+  '#8019e6', // 보라
+  '#88f906', // 연두
 ];
+// 음영 위 글자색(HIGHLIGHT_COLORS와 같은 순서). 검정·흰색 중 대비가 큰 쪽이다.
+export const HIGHLIGHT_TEXT_COLORS = ['#ffffff', '#ffffff', '#000000', '#ffffff', '#000000', '#000000', '#ffffff', '#000000', '#ffffff', '#000000', '#ffffff', '#000000'];
 // 색 고르기 버튼의 이름(HIGHLIGHT_COLORS와 같은 순서).
-export const HIGHLIGHT_COLOR_NAMES = ['빨강', '파랑', '초록', '보라', '분홍', '청록', '주황', '남색', '자홍', '장미', '하늘', '연두'];
+export const HIGHLIGHT_COLOR_NAMES = ['빨강', '파랑', '노랑', '초록', '하늘', '분홍', '남색', '청록', '갈색', '주황', '보라', '연두'];
 
 // 저장된 position이 곧 색 자리다(daily_product_highlights.position). 목록에서 몇 번째인지로 정하지 않으므로,
 // 다른 상품을 해제해도 남은 상품의 색은 바뀌지 않는다. 색 자리 = position을 색 개수로 나눈 나머지(0부터).
@@ -34,8 +35,19 @@ export function highlightSlotOf(position: number): number {
   return ((position % n) + n) % n;
 }
 
-export function highlightColorOf(position: number): string {
-  return HIGHLIGHT_COLORS[highlightSlotOf(position)];
+// 강조 음영과 그 위 글자색. 음영은 box-shadow로 글자 둘레를 조금 넓혀 칠한다(여백을 넣지 않아 칩 크기·줄바꿈이 그대로다).
+export interface HighlightShade {
+  background: string;
+  text: string;
+}
+
+export function highlightShadeOf(position: number): HighlightShade {
+  const slot = highlightSlotOf(position);
+  return { background: HIGHLIGHT_COLORS[slot], text: HIGHLIGHT_TEXT_COLORS[slot] };
+}
+
+export function highlightShadeStyle({ background, text }: HighlightShade) {
+  return { backgroundColor: background, color: text, boxShadow: `0 0 0 2px ${background}`, borderRadius: 3, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' } as const;
 }
 
 // 그 색 자리에 해당하는 아직 안 쓴 번호. 사용자가 색을 직접 고를 때는 다른 상품과 같은 색이어도 된다.

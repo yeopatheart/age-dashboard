@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES, highlightColorOf, highlightSlotOf, highlightSlotUsers, nextHighlightPosition, positionForColor, positionInSlot } from './highlight-colors.ts';
+import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES, HIGHLIGHT_TEXT_COLORS, highlightShadeOf, highlightShadeStyle, highlightSlotOf, highlightSlotUsers, nextHighlightPosition, positionForColor, positionInSlot } from './highlight-colors.ts';
 
 const channel = (hex: string, i: number) => {
   const c = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -58,14 +58,14 @@ const distance = (hexA: string, hexB: string) => {
   return Math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2 + Rt * (dC / Sc) * (dH / Sh));
 };
 
-// 칩 바탕: 최초(slate-50)·추가(emerald-50)·수정(amber-50), 그리고 전량 미출고(amber-100).
-const CHIP_BACKGROUNDS = ['#f8fafc', '#ecfdf5', '#fffbeb'];
-const UNSHIPPED_BACKGROUND = '#fef3c7';
-// ΔE2000 하한(2026-12-02 색 목록의 실제 값: 앞 6색 22.2, 앞 6색 밖의 가장 가까운 쌍 7.2, 12색 전체 6.3).
-// 현재 12색의 최소는 18이었지만 어두운 색끼리라 작은 글자에서 구분이 안 됐다 — 숫자만이 아니라 색 이름이 달라야 한다(아래 이름 검사).
+// 칩 바탕: 최초(slate-50)·추가(emerald-50)·수정(amber-50)·전량 미출고(amber-100). 음영이 이 연한 바탕과 섞여 보이면 안 된다.
+const CHIP_BACKGROUNDS = ['#f8fafc', '#ecfdf5', '#fffbeb', '#fef3c7'];
+// ΔE2000 하한(2026-12-07 색 목록의 실제 값: 앞 6색 30.3, 12색 전체 24.0, 칩 바탕과 가장 가까운 노랑 19.9).
+// 2026-12-02의 글자색 12색은 가장 비슷한 쌍이 6.3이라 칠판에서 구분되지 않았다.
 const FIRST_SET = 6;
-const FLOOR_FIRST = 20;
-const FLOOR_ALL = 6;
+const FLOOR_FIRST = 30;
+const FLOOR_ALL = 23.5;
+const FLOOR_CHIP = 19;
 
 test('강조색은 서로 충분히 다르다(앞 6색은 더 멀다)', () => {
   for (let i = 0; i < HIGHLIGHT_COLORS.length; i++) {
@@ -77,20 +77,27 @@ test('강조색은 서로 충분히 다르다(앞 6색은 더 멀다)', () => {
   }
 });
 
-test('칩 바탕에서 읽힌다(대비 4.5 이상, 전량 미출고 칩은 4.3 이상)', () => {
-  for (const c of HIGHLIGHT_COLORS) {
-    for (const bg of CHIP_BACKGROUNDS) assert.ok(contrast(c, bg) >= 4.5, `${c} on ${bg}: ${contrast(c, bg).toFixed(2)}`);
-    assert.ok(contrast(c, UNSHIPPED_BACKGROUND) >= 4.3, `${c} on ${UNSHIPPED_BACKGROUND}: ${contrast(c, UNSHIPPED_BACKGROUND).toFixed(2)}`);
+test('음영은 칩의 연한 바탕과 구분된다', () => {
+  for (const [i, c] of HIGHLIGHT_COLORS.entries()) {
+    for (const bg of CHIP_BACKGROUNDS) assert.ok(distance(c, bg) >= FLOOR_CHIP, `${HIGHLIGHT_COLOR_NAMES[i]} vs ${bg}: ${distance(c, bg).toFixed(1)}`);
   }
 });
 
-// 어둡고 탁한 색(갈색·올리브·와인 …)이 작은 글자에서 검정으로 보여 구분이 안 됐다(2026-12-02, 칠판 확인). 밝기가 너무 낮거나 색이 흐린 색은 넣지 않는다.
-test('검정 글자로 오해될 만큼 어둡거나 흐린 색은 없다', () => {
+test('음영 위 글자는 검정·흰색 중 대비가 큰 쪽이고 대비 5.5 이상이다', () => {
   for (const [i, c] of HIGHLIGHT_COLORS.entries()) {
-    const [L, a, b] = lab(c);
-    assert.ok(L >= 40, `${HIGHLIGHT_COLOR_NAMES[i]}: 밝기 ${L.toFixed(0)} < 40`);
-    assert.ok(Math.hypot(a, b) >= 28, `${HIGHLIGHT_COLOR_NAMES[i]}: 채도 ${Math.hypot(a, b).toFixed(0)} < 28`);
+    const text = HIGHLIGHT_TEXT_COLORS[i];
+    const other = text === '#000000' ? '#ffffff' : '#000000';
+    assert.ok(['#000000', '#ffffff'].includes(text), `${HIGHLIGHT_COLOR_NAMES[i]}: ${text}`);
+    assert.ok(contrast(c, text) >= contrast(c, other), `${HIGHLIGHT_COLOR_NAMES[i]}: ${text}보다 ${other}가 잘 읽힌다`);
+    assert.ok(contrast(c, text) >= 5.5, `${HIGHLIGHT_COLOR_NAMES[i]}: 대비 ${contrast(c, text).toFixed(2)} < 5.5`);
   }
+});
+
+test('음영 스타일은 색 자리의 바탕과 글자색을 쓰고 여백을 넣지 않는다', () => {
+  const style = highlightShadeStyle(highlightShadeOf(2 + HIGHLIGHT_COLORS.length));
+  assert.equal(style.backgroundColor, HIGHLIGHT_COLORS[2]);
+  assert.equal(style.color, HIGHLIGHT_TEXT_COLORS[2]);
+  assert.ok(!('padding' in style));
 });
 
 test('색 이름이 서로 다르다', () => assert.equal(new Set(HIGHLIGHT_COLOR_NAMES).size, HIGHLIGHT_COLOR_NAMES.length));
@@ -104,15 +111,15 @@ test('nextHighlightPosition: 처음부터 고르면 0, 1, 2 …', () => {
 
 test('해제해도 남은 상품의 색은 그대로이고, 새 상품은 빈 색을 받는다', () => {
   const remaining = [1, 2]; // 첫 번째(0)를 해제
-  assert.deepEqual(remaining.map((p) => highlightColorOf(p)), [HIGHLIGHT_COLORS[1], HIGHLIGHT_COLORS[2]]);
-  assert.equal(highlightColorOf(nextHighlightPosition(remaining)), HIGHLIGHT_COLORS[0]);
+  assert.deepEqual(remaining.map((p) => highlightShadeOf(p).background), [HIGHLIGHT_COLORS[1], HIGHLIGHT_COLORS[2]]);
+  assert.equal(highlightShadeOf(nextHighlightPosition(remaining)).background, HIGHLIGHT_COLORS[0]);
 });
 
 test('색 수를 넘어 겹쳐 쓰는 중에도 빈 색이 있으면 반드시 빈 색을 받는다', () => {
   // 12색을 모두 쓰고 첫 색을 한 번 더 쓰는 상태에서 4번째 색(3)을 해제 → 그 색이 비었으므로 그 색
   const n = HIGHLIGHT_COLORS.length;
   const used = [...Array.from({ length: n }, (_, i) => i).filter((i) => i !== 3), n];
-  assert.equal(highlightColorOf(nextHighlightPosition(used)), HIGHLIGHT_COLORS[3]);
+  assert.equal(highlightShadeOf(nextHighlightPosition(used)).background, HIGHLIGHT_COLORS[3]);
 });
 
 test('nextHighlightPosition은 이미 쓰는 번호를 다시 주지 않는다', () => {
@@ -149,4 +156,7 @@ test('팔레트의 사용 중 표시는 자기 자신을 빼고 색 자리별로
   assert.deepEqual([...highlightSlotUsers(list, '광어')], [[4, ['농어']], [1, ['우럭']]]);
 });
 
-test('색 이름은 색 목록과 개수가 같다', () => assert.equal(HIGHLIGHT_COLOR_NAMES.length, HIGHLIGHT_COLORS.length));
+test('색 이름·글자색은 색 목록과 개수가 같다', () => {
+  assert.equal(HIGHLIGHT_COLOR_NAMES.length, HIGHLIGHT_COLORS.length);
+  assert.equal(HIGHLIGHT_TEXT_COLORS.length, HIGHLIGHT_COLORS.length);
+});
