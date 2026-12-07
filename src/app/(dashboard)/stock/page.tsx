@@ -22,7 +22,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     <div className="ak-page">
       <AdminHeader icon={<Warehouse size={20} />} title="박스 재고" sub="박스 종류별 남은 수량을 계산합니다. 처음에 한 번 전부 세어 입력하면, 이후에는 박스 할당을 제출한 수만큼 자동으로 뺍니다." />
       {data.missing && <MigrationNotice feature="박스 재고" migrations={migrationsFor([data.missing])} />}
-      <StockClient rows={data.rows} history={data.history} unlinkedBoxes={data.unlinkedBoxes} today={today} canEdit={can(access, 'stock:edit') && !data.missing} targetDays={settings.boxStockTargetDays} companyName={settings.companyName} initialPanel={panel === 'order' ? 'order' : null} />
+      <StockClient rows={data.rows} history={data.history} unlinkedBoxes={data.unlinkedBoxes} today={today} canEdit={can(access, 'stock:edit') && !data.missing} targetDays={settings.boxStockTargetDays} alertDays={settings.boxStockAlertDays} companyName={settings.companyName} initialPanel={panel === 'order' ? 'order' : null} />
     </div>
   );
 }
