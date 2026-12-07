@@ -37,6 +37,8 @@ export interface LabelElement {
   fontSize?: number; // pt (text·field)
   bold?: boolean;
   align?: 'left' | 'center' | 'right';
+  // 반전(text·field): 검은 바탕에 흰 글씨. 감열 프린터는 색을 못 찍어서 헷갈리는 항목(예: 터미널명)을 구분할 때 쓴다. 켰을 때만 값이 있다.
+  invert?: boolean;
 }
 
 export interface LabelTemplate {
@@ -181,6 +183,7 @@ export function parseElements(value: unknown): LabelElement[] {
       fontSize: type === 'text' || type === 'field' ? clampNum(r.fontSize, 12, 4, 120) : undefined,
       bold: type === 'text' || type === 'field' ? r.bold === true : undefined,
       align: r.align === 'center' || r.align === 'right' ? r.align : 'left',
+      ...((type === 'text' || type === 'field') && r.invert === true ? { invert: true } : {}),
     });
   });
   return out;

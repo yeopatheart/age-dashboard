@@ -456,6 +456,7 @@ export function LabelsClient({ initialDesigns, initialActiveId, company, contact
                     <div className="lb-grid">
                       {numberInput('글자 크기(pt)', selected.fontSize ?? 12, (v) => updateElement(selected.id, { fontSize: clamp(v, 4, 120) }), 1)}
                       <label className="lb-check"><input type="checkbox" checked={selected.bold === true} onChange={(e) => updateElement(selected.id, { bold: e.target.checked })} /> 굵게</label>
+                      <label className="lb-check" title="검은 바탕에 흰 글씨로 찍습니다. 헷갈리는 항목(예: 터미널명)을 구분할 때 쓰세요"><input type="checkbox" checked={selected.invert === true} onChange={(e) => updateElement(selected.id, { invert: e.target.checked || undefined })} /> 반전 (검은 바탕·흰 글씨)</label>
                     </div>
                     <div className="lb-align">
                       {(['left', 'center', 'right'] as const).map((a) => (

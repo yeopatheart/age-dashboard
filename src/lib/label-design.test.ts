@@ -69,3 +69,16 @@ test('label_designs points to migration 0050', () => {
   assert.equal(missingTable(new Error("Could not find the table 'public.label_designs' in the schema cache")), 'label_designs');
   assert.deepEqual(migrationsFor(['label_designs']), ['0050_label_designs.sql']);
 });
+
+test('반전은 글자 항목에만, 켰을 때만 남는다', () => {
+  const els = parseElements([
+    { id: 'a', type: 'field', field: 'terminal', x: 1, y: 1, w: 20, h: 8, fontSize: 20, bold: true, invert: true },
+    { id: 'b', type: 'text', text: '문구', x: 1, y: 10, w: 20, h: 8, invert: true },
+    { id: 'c', type: 'field', field: 'date', x: 1, y: 20, w: 20, h: 8, invert: false },
+    { id: 'd', type: 'field', field: 'date', x: 1, y: 30, w: 20, h: 8, invert: 'yes' },
+    { id: 'e', type: 'barcode', x: 30, y: 1, w: 20, h: 20, invert: true },
+  ]);
+  assert.deepEqual(els.map((e) => e.invert === true), [true, true, false, false, false]);
+  assert.equal('invert' in els[2], false); // 끈 값은 저장하지 않는다(기본 디자인의 저장·읽기 결과가 그대로 같다)
+  assert.equal('invert' in els[4], false); // QR에는 반전이 없다
+});
