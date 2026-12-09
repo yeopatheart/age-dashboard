@@ -405,20 +405,20 @@ export function SheetClient({
       >
         <div className="st-card-tools">
           <SearchInput value={search} onChange={setSearch} placeholder="고객명·품목 검색" />
+          {canEdit && selected.size > 0 && (
+            <div className="ak-bulk ak-bulk-fixed">
+              <div className="ak-bulk-head">
+                <strong>고객 {selected.size}곳 선택됨</strong>
+                <button className="ak-btn" onClick={() => setSelected(new Set())}>선택 해제</button>
+                <button className="ak-btn ak-btn-primary" onClick={() => setReceiptOpen(true)} title="선택한 고객의 줄을 고객사 × 사업자 × 출고일로 묶어 영수증 이미지를 만듭니다(배송비 포함)">영수증 만들기</button>
+                <button className="ak-btn" onClick={() => void saveCard([...selected], { paid: true })} disabled={saving > 0}>입금 Y로</button>
+                <button className="ak-btn" onClick={() => void saveCard([...selected], { paid: false })} disabled={saving > 0}>입금 N으로</button>
+              </div>
+            </div>
+          )}
           <span className="ak-spacer" />
           <span className="ak-sub" role="status" aria-live="polite">{saving > 0 ? '저장 중…' : justSaved ? '저장됨 ✓' : canEdit ? '자동 저장' : ''}</span>
         </div>
-        {canEdit && selected.size > 0 && (
-          <div className="ak-bulk ak-bulk-fixed">
-            <div className="ak-bulk-head">
-              <strong>고객 {selected.size}곳 선택됨</strong>
-              <button className="ak-btn" onClick={() => setSelected(new Set())}>선택 해제</button>
-              <button className="ak-btn ak-btn-primary" onClick={() => setReceiptOpen(true)} title="선택한 고객의 줄을 고객사 × 사업자 × 출고일로 묶어 영수증 이미지를 만듭니다(배송비 포함)">영수증 만들기</button>
-              <button className="ak-btn" onClick={() => void saveCard([...selected], { paid: true })} disabled={saving > 0}>입금 Y로</button>
-              <button className="ak-btn" onClick={() => void saveCard([...selected], { paid: false })} disabled={saving > 0}>입금 N으로</button>
-            </div>
-          </div>
-        )}
 
         {error && <p className="ak-error ak-flash" role="alert">{error}</p>}
         {notice && <p className="ak-notice ak-flash" role="status">{notice}</p>}
