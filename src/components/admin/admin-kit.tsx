@@ -6,13 +6,13 @@ import { ChevronRight, Columns3, Search, X } from 'lucide-react';
 // 관리 화면 공통 부품. 새 정보가 늘어도 (1) 표에는 열 하나를 추가하고 "표시 항목" 메뉴로 숨길 수 있게 하며
 // (2) 자세한 내용은 오른쪽 상세 패널에 필드로 추가하는 구조를 모든 관리 화면이 같게 쓴다.
 
-export function AdminHeader({ icon, title, sub }: { icon: React.ReactNode; title: string; sub: string }) {
+export function AdminHeader({ icon, title, sub }: { icon: React.ReactNode; title: string; sub?: string }) {
   return (
     <div className="page-header">
       <div className="page-header-icon">{icon}</div>
       <div>
         <h1 className="page-title">{title}</h1>
-        <p className="page-sub">{sub}</p>
+        {sub && <p className="page-sub">{sub}</p>}
       </div>
     </div>
   );

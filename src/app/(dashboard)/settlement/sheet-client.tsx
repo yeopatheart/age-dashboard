@@ -1,6 +1,6 @@
 'use client';
 import { memo, useMemo, useRef, useState } from 'react';
-import { copyPreviousPrices, deleteShippingRow, saveCardSettings, savePrices, saveSalesLines, saveShippingRows, type SalesLineChange } from './actions';
+import { deleteShippingRow, saveCardSettings, saveSalesLines, saveShippingRows, type SalesLineChange } from './actions';
 import { useCan } from '@/components/permissions-context';
 import { SearchInput } from '@/components/admin/admin-kit';
 import { formatWon } from '@/lib/money';
@@ -8,13 +8,11 @@ import type { IssuedReceiptKey } from '@/lib/settlement/receipt';
 import type { SalesRow } from '@/lib/settlement/sales';
 import { SHIPPING_METHODS, shippingKey, shippingLabel, shippingTotals, shippingUnit, type ShippingInput, type ShippingMethod, type ShippingRow } from '@/lib/settlement/shipping';
 import { SHEET_COLS, SHIPPING_COLS, buildGroups, editLineCells, editShippingCells, groupTotals, isMultiCell, parseClipboard, withEffective, type SheetCol, type SheetGroup } from '@/lib/settlement/sheet';
-import { priceKey, type PriceEntry } from '@/lib/settlement/pricing';
 import type { PurchaseEntry } from '@/lib/settlement/purchases';
-import { parseWon, wonInputError } from '@/lib/money';
 import { ReceiptIssuePanel } from './receipt-issue-panel';
 import { Cell } from './sheet-cell';
-import { PriceTable, type PriceRowInfo } from './price-table';
 import { PurchaseLedger } from './purchase-ledger';
+import { CardTotal, SettlementCard, SummaryStrip, type LedgerSummary } from './settlement-card';
 
 // 정산표: 그날 판매·배송비를 고객별로 묶어 한 장으로 입력한다. 칸은 처음부터 입력칸이라 한글·휴대폰 입력이 그대로 되고,
 // Enter·방향키로 칸을 옮기고, 엑셀에서 복사한 여러 칸을 붙여넣고, Ctrl+D로 위 칸 값을 채운다. 칸을 벗어나면 바로 저장된다.
@@ -141,10 +139,8 @@ export function SheetClient({
   cards,
   sellers,
   suppliers,
-  prices,
   purchaseEntries,
   paidSupplierIds,
-  pricesAvailable,
   purchaseAvailable,
   date,
   issued,
@@ -154,10 +150,8 @@ export function SheetClient({
   cards: SheetCard[];
   sellers: Option[];
   suppliers: Option[]; // 상품 관리의 매입처(이름으로 고른다)
-  prices: (PriceEntry & { product: string })[]; // 오늘의 품목 단가표(저장된 값)
   purchaseEntries: PurchaseEntry[]; // 오늘의 매입 장부(0082)
   paidSupplierIds: string[]; // 오늘 지급 체크한 매입처
-  pricesAvailable: boolean; // 품목 단가표 마이그레이션(0065)이 적용됐는지
   purchaseAvailable: boolean; // 매입 장부(0082)·매입처 지급(0065)이 적용됐는지
   date: string;
   issued: IssuedReceiptKey[]; // 이 날짜에 이미 발행한 영수증
@@ -168,7 +162,6 @@ export function SheetClient({
   const [lineEdits, setLineEdits] = useState<Record<string, Partial<SalesRow>>>({});
   const [shipEdits, setShipEdits] = useState<Record<string, ShippingRow>>({}); // 고치거나 새로 추가한 배송비 줄(전체 값)
   const [cardEdits, setCardEdits] = useState<Record<string, { sellerId?: string | null; paid?: boolean }>>({});
-  const [priceEdits, setPriceEdits] = useState<Record<string, PriceEntry>>({}); // 고친 단가표 행(품목 → 전체 값)
   const [selected, setSelected] = useState<Set<string>>(new Set()); // 선택한 고객 카드
   const [search, setSearch] = useState('');
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -177,16 +170,10 @@ export function SheetClient({
   const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  // 오늘의 단가표(저장한 값 + 방금 고친 값). 줄의 판매가·매입가는 이 표와 줄에서 고친 값으로 계산된다.
-  const priceMap = useMemo(() => {
-    const map = new Map<string, PriceEntry>(prices.map((p) => [priceKey(date, p.product), { saleUnitPrice: p.saleUnitPrice }]));
-    for (const [product, entry] of Object.entries(priceEdits)) map.set(priceKey(date, product), entry);
-    return map;
-  }, [prices, priceEdits, date]);
+  const [ledger, setLedger] = useState<LedgerSummary | null>(null); // 매입 장부가 올려 보내는 합계(요약 띠용)
 
   const groups = useMemo(() => {
-    const viewLines = rows.map((r) => withEffective({ ...r, ...lineEdits[r.itemId] }, priceMap));
+    const viewLines = rows.map((r) => withEffective({ ...r, ...lineEdits[r.itemId] }));
     const known = new Set((shipping ?? []).map((s) => s.key));
     const viewShipping = [...(shipping ?? []).map((s) => shipEdits[s.key] ?? s), ...Object.values(shipEdits).filter((s) => !known.has(s.key))];
     return buildGroups(viewLines, viewShipping).map((g): SheetGroup => {
@@ -196,7 +183,7 @@ export function SheetClient({
       const paid = edit.paid ?? g.paid;
       return { ...g, sellerId, paid, lines: g.lines.map((l) => ({ ...l, sellerId, paid })), shipping: g.shipping.map((s) => ({ ...s, sellerId, paid })) };
     });
-  }, [rows, shipping, lineEdits, shipEdits, cardEdits, priceMap]);
+  }, [rows, shipping, lineEdits, shipEdits, cardEdits]);
 
   const shownGroups = useMemo(() => {
     const k = search.trim().toLowerCase();
@@ -212,17 +199,6 @@ export function SheetClient({
   const ship = shippingTotals(groups.flatMap((g) => g.shipping));
   const unpriced = allLines.filter((l) => l.price === null).length;
   const paidGroups = groups.filter((g) => g.paid).length;
-  // 오늘 나온 품목(줄에 보이는 이름)별 단가표 행
-  const priceRows = useMemo<PriceRowInfo[]>(() => {
-    const byProduct = new Map<string, PriceRowInfo>();
-    for (const l of allLines) {
-      const row = byProduct.get(l.product) ?? { product: l.product, lines: 0, quantity: 0, entry: priceMap.get(priceKey(date, l.product)) ?? { saleUnitPrice: null } };
-      row.lines += 1;
-      row.quantity += l.quantity;
-      byProduct.set(l.product, row);
-    }
-    return [...byProduct.values()].sort((a, b) => a.product.localeCompare(b.product, 'ko'));
-  }, [allLines, priceMap, date]);
 
   const markSaved = () => {
     setJustSaved(true);
@@ -297,41 +273,6 @@ export function SheetClient({
     }
     markSaved();
     return true;
-  };
-
-  // 단가표의 판매 단가를 고친다. 그 품목의 단가표를 따르는 줄은 바로 새 값으로 계산된다.
-  const commitPrice = async (product: string, text: string) => {
-    const current = priceMap.get(priceKey(date, product)) ?? { saleUnitPrice: null };
-    const t = text.replace(/₩/g, '').trim();
-    const problem = wonInputError(t);
-    if (problem) return setError(`판매 단가: ${problem}`);
-    const next: PriceEntry = { saleUnitPrice: parseWon(t) };
-    if (next.saleUnitPrice === current.saleUnitPrice) return;
-    setError(null);
-    setNotice(null);
-    setPriceEdits((prev) => ({ ...prev, [product]: next }));
-    setSaving((n) => n + 1);
-    const result = await savePrices(date, [{ product, saleUnitPrice: next.saleUnitPrice }]).catch(() => ({ error: SAVE_FAILED }));
-    setSaving((n) => n - 1);
-    if (result.error) {
-      setPriceEdits((prev) => {
-        const copy = { ...prev };
-        delete copy[product];
-        return copy;
-      });
-      return setError(result.error);
-    }
-    markSaved();
-  };
-
-  const copyPrevious = async () => {
-    setError(null);
-    setNotice(null);
-    setSaving((n) => n + 1);
-    const result = await copyPreviousPrices(date, priceRows.map((p) => p.product)).catch(() => ({ error: SAVE_FAILED, copied: 0 }));
-    setSaving((n) => n - 1);
-    if (result.error) return setError(result.error);
-    setNotice(result.copied > 0 ? `${result.copied}개 품목의 이전 단가를 불러왔습니다.` : '불러올 품목이 없습니다(이미 단가가 있거나 이전 단가표에 없는 품목입니다).');
   };
 
   const removeShipping = async (r: ShippingRow) => {
@@ -448,73 +389,85 @@ export function SheetClient({
 
   return (
     <>
-      <div className="ak-toolbar">
-        <SearchInput value={search} onChange={setSearch} placeholder="고객명·품목 검색" />
-        <span className="ak-count">고객 {shownGroups.length}곳{shownGroups.length !== groups.length ? ` / 전체 ${groups.length}곳` : ''}</span>
-        <span>상품 <strong>{formatWon(goodsTotal)}원</strong></span>
-        {shipping && <span>배송비 <strong>{formatWon(ship.total)}원</strong></span>}
-        <span>합계 <strong>{formatWon(goodsTotal + ship.total)}원</strong></span>
-        <span className="ak-sub">판매가 미입력 {unpriced}줄 · 입금 {paidGroups}/{groups.length}곳</span>
-        <span className="ak-spacer" />
-        <span className="ak-sub" role="status" aria-live="polite">{saving > 0 ? '저장 중…' : justSaved ? '저장됨 ✓' : canEdit ? '자동 저장' : ''}</span>
-      </div>
+      <SummaryStrip sales={goodsTotal + ship.total} goods={goodsTotal} shipping={shipping ? ship.total : null} ledger={purchaseAvailable ? ledger : undefined} />
 
-      {canEdit && selected.size > 0 && (
-        <div className="ak-bulk ak-bulk-fixed">
-          <div className="ak-bulk-head">
-            <strong>고객 {selected.size}곳 선택됨</strong>
-            <button className="ak-btn" onClick={() => setSelected(new Set())}>선택 해제</button>
-            <button className="ak-btn ak-btn-primary" onClick={() => setReceiptOpen(true)} title="선택한 고객의 줄을 고객사 × 사업자 × 출고일로 묶어 영수증 이미지를 만듭니다(배송비 포함)">영수증 만들기</button>
-            <button className="ak-btn" onClick={() => void saveCard([...selected], { paid: true })} disabled={saving > 0}>입금 Y로</button>
-            <button className="ak-btn" onClick={() => void saveCard([...selected], { paid: false })} disabled={saving > 0}>입금 N으로</button>
-          </div>
+      <SettlementCard
+        n={1}
+        tone="sales"
+        title="판매 · 배송비"
+        lead={
+          <>
+            고객 {shownGroups.length}곳{shownGroups.length !== groups.length ? ` / 전체 ${groups.length}곳` : ''} · 입금 {paidGroups}/{groups.length}곳
+            {unpriced > 0 && <span className="st-warn"> · 판매가 미입력 {unpriced}줄</span>}
+          </>
+        }
+        total={<CardTotal label="판매 합계" value={`${formatWon(goodsTotal + ship.total)}원`} />}
+      >
+        <div className="st-card-tools">
+          <SearchInput value={search} onChange={setSearch} placeholder="고객명·품목 검색" />
+          <span className="ak-spacer" />
+          <span className="ak-sub" role="status" aria-live="polite">{saving > 0 ? '저장 중…' : justSaved ? '저장됨 ✓' : canEdit ? '자동 저장' : ''}</span>
         </div>
-      )}
+        {canEdit && selected.size > 0 && (
+          <div className="ak-bulk ak-bulk-fixed">
+            <div className="ak-bulk-head">
+              <strong>고객 {selected.size}곳 선택됨</strong>
+              <button className="ak-btn" onClick={() => setSelected(new Set())}>선택 해제</button>
+              <button className="ak-btn ak-btn-primary" onClick={() => setReceiptOpen(true)} title="선택한 고객의 줄을 고객사 × 사업자 × 출고일로 묶어 영수증 이미지를 만듭니다(배송비 포함)">영수증 만들기</button>
+              <button className="ak-btn" onClick={() => void saveCard([...selected], { paid: true })} disabled={saving > 0}>입금 Y로</button>
+              <button className="ak-btn" onClick={() => void saveCard([...selected], { paid: false })} disabled={saving > 0}>입금 N으로</button>
+            </div>
+          </div>
+        )}
 
-      {canEdit && groups.length > 0 && (
-        <p className="ak-meta">
-          칸을 벗어나면 바로 저장됩니다. Enter·방향키로 칸을 옮기고, Ctrl+D로 위 칸 값을 채우고, 엑셀에서 복사한 여러 칸을 붙여넣을 수 있습니다. 수량 칸에 실중량을 적으면 단가 × 수량으로 판매가가 계산됩니다(직접 적은 판매가는 바꾸지 않습니다). 칸을 비우면 주문 목록 값으로 돌아갑니다. 매입처·매입단가·매입가도 같은 방식이고, 흐린 글자는 위 품목 단가표를 따르는 값입니다(직접 고치면 그 줄만 따로 정해집니다).
-        </p>
-      )}
-      {error && <p className="ak-error ak-flash" role="alert">{error}</p>}
-      {notice && <p className="ak-notice ak-flash" role="status">{notice}</p>}
-      {sellers.length === 0 && groups.length > 0 && <p className="ak-muted">등록된 사업자가 없습니다. “사업자 관리”에서 먼저 등록하면 사업자 구분을 고를 수 있습니다.</p>}
+        {error && <p className="ak-error ak-flash" role="alert">{error}</p>}
+        {notice && <p className="ak-notice ak-flash" role="status">{notice}</p>}
+        {sellers.length === 0 && groups.length > 0 && <p className="ak-muted">등록된 사업자가 없습니다. “사업자 관리”에서 먼저 등록하면 사업자 구분을 고를 수 있습니다.</p>}
 
-      {pricesAvailable && <PriceTable rows={priceRows} canEdit={canEdit} canCopy onCommit={(product, text) => void commitPrice(product, text)} onCopyPrevious={() => void copyPrevious()} />}
+        <div className="ak-table-wrap">
+          <table className="ak-table st-sheet" ref={tableRef} onKeyDown={onKeyDown} onPaste={onPaste}>
+            <colgroup>
+              <col className="st-col-check" />
+              <col className="st-col-product" />
+              <col className="st-col-qty" />
+              <col className="st-col-unit" />
+              <col className="st-col-money" />
+              <col className="st-col-money" />
+              <col />
+              <col className="st-col-action" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="ak-check">{canEdit && <input type="checkbox" checked={allShownSelected} onChange={toggleAll} aria-label="보이는 고객 모두 선택" />}</th>
+                {SHEET_COLS.map((c) => <th key={c} scope="col" className={NUMERIC.has(c) ? 'ak-right' : undefined}>{COL_LABEL[c]}</th>)}
+                <th aria-label="줄 동작" />
+              </tr>
+            </thead>
+            <tbody>
+              {shownGroups.length === 0 && (
+                <tr><td colSpan={SHEET_COLS.length + 3} className="ak-muted" style={{ textAlign: 'center' }}>{groups.length === 0 ? '이 날짜에 출고가 끝난 주문이 없습니다.' : '조건에 맞는 고객이 없습니다.'}</td></tr>
+              )}
+              {shownGroups.map((g) => (
+                <GroupRows
+                  key={g.cardId}
+                  g={g}
+                  sig={JSON.stringify(g)}
+                  base={rowNo.get(g.lines[0]?.itemId ?? g.shipping[0]?.key ?? '') ?? 0}
+                  selected={selected.has(g.cardId)}
+                  canEdit={canEdit}
+                  sellers={sellers}
+                  canAddShipping={shipping !== null}
+                  boxes={boxesOf.get(g.cardId) ?? 1}
+                  nos={issuedNos(g).join(', ')}
+                  actions={{ toggle, saveCard, addShipping, commitCell, removeShipping, exclude: (row) => void apply([{ kind: 'ship', next: { ...row, amount: 0, saved: true } }]) }}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SettlementCard>
 
-      <div className="ak-table-wrap">
-        <table className="ak-table st-sheet" ref={tableRef} onKeyDown={onKeyDown} onPaste={onPaste}>
-          <thead>
-            <tr>
-              <th className="ak-check">{canEdit && <input type="checkbox" checked={allShownSelected} onChange={toggleAll} aria-label="보이는 고객 모두 선택" />}</th>
-              {SHEET_COLS.map((c) => <th key={c} scope="col" className={NUMERIC.has(c) ? 'ak-right' : undefined}>{COL_LABEL[c]}</th>)}
-              <th aria-label="줄 동작" />
-            </tr>
-          </thead>
-          <tbody>
-            {shownGroups.length === 0 && (
-              <tr><td colSpan={SHEET_COLS.length + 3} className="ak-muted" style={{ textAlign: 'center' }}>{groups.length === 0 ? '이 날짜에 출고가 끝난 주문이 없습니다.' : '조건에 맞는 고객이 없습니다.'}</td></tr>
-            )}
-            {shownGroups.map((g) => (
-              <GroupRows
-                key={g.cardId}
-                g={g}
-                sig={JSON.stringify(g)}
-                base={rowNo.get(g.lines[0]?.itemId ?? g.shipping[0]?.key ?? '') ?? 0}
-                selected={selected.has(g.cardId)}
-                canEdit={canEdit}
-                sellers={sellers}
-                canAddShipping={shipping !== null}
-                boxes={boxesOf.get(g.cardId) ?? 1}
-                nos={issuedNos(g).join(', ')}
-                actions={{ toggle, saveCard, addShipping, commitCell, removeShipping, exclude: (row) => void apply([{ kind: 'ship', next: { ...row, amount: 0, saved: true } }]) }}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {purchaseAvailable && <PurchaseLedger key={date} date={date} entries={purchaseEntries} suppliers={suppliers} paidSupplierIds={paidSupplierIds} salesLines={allLines} canEdit={canEdit} />}
+      {purchaseAvailable && <PurchaseLedger key={date} date={date} entries={purchaseEntries} suppliers={suppliers} paidSupplierIds={paidSupplierIds} salesLines={allLines} canEdit={canEdit} onSummary={setLedger} />}
 
       {receiptOpen && (
         <ReceiptIssuePanel rows={selectedGroups.flatMap((g) => g.lines)} shipping={selectedGroups.flatMap((g) => g.shipping)} sellers={sellers} from={date} to={date} issued={issued} saving={saving > 0} onClose={() => setReceiptOpen(false)} />

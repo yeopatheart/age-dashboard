@@ -49,13 +49,11 @@ test('editLine: 비우면 품목·수량·단위는 주문 목록 값으로 되�
   assert.equal(editLine(line(), 'price', ''), null); // 이미 비어 있음
 });
 
-test('withEffective: 줄에서 고친 값이 단가표보다 우선한다', () => {
-  const prices = new Map([['2026-11-14|활전갱이', { saleUnitPrice: 28000 }]]);
-  const follow = withEffective(line({ quantity: 1.5 }), prices);
-  assert.deepEqual([follow.unitPrice, follow.price], [28000, 42000]);
-  const own = withEffective(line({ quantity: 1.5, unitPriceOwn: 30000 }), prices);
+test('withEffective: 줄에서 고친 단가로 총액을 계산하고, 보정한 총액이 우선한다', () => {
+  const own = withEffective(line({ quantity: 1.5, unitPriceOwn: 30000 }));
   assert.deepEqual([own.unitPrice, own.price], [30000, 45000]);
-  assert.equal(withEffective(line(), new Map()).price, null);
+  assert.deepEqual([withEffective(line({ quantity: 1.5, unitPriceOwn: 30000, priceOwn: 40000 })).price], [40000]);
+  assert.equal(withEffective(line()).price, null);
 });
 
 test('editLine: 같은 값은 변경 없음(null), 잘못된 값은 오류', () => {

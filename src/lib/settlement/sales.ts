@@ -3,7 +3,7 @@
 import { isUndecidedQuantity, type ChangeStatus } from '@/lib/orders';
 import type { Stage } from '@/lib/overview';
 import { resolveSalesEdit } from './sales-edit';
-import { priceKey, resolveLine, type LineOwn, type PriceEntry } from './pricing';
+import { resolveLine, type LineOwn } from './pricing';
 
 export interface SalesSourceCard {
   id: string;
@@ -64,7 +64,7 @@ export interface SalesRow extends LineOwn {
 
 // 판매내역에 올라가는 줄: 출고 완료된 카드의 줄 중 취소·수량 미정·출고 수량 0인 줄을 뺀 것.
 // 정렬은 출고일 → 카드 순서 → 상품 순서(주문 목록에서 보이는 순서와 같다).
-export function buildSalesRows(cards: SalesSourceCard[], items: SalesSourceItem[], stored: StoredSale[], prices: ReadonlyMap<string, PriceEntry> = new Map()): SalesRow[] {
+export function buildSalesRows(cards: SalesSourceCard[], items: SalesSourceItem[], stored: StoredSale[]): SalesRow[] {
   const cardById = new Map(cards.filter((c) => c.stage === 'done').map((c) => [c.id, c]));
   const storedByItem = new Map(stored.map((s) => [s.orderItemId, s]));
   const rows: { row: SalesRow; sortOrder: number; sequence: number }[] = [];
@@ -90,7 +90,7 @@ export function buildSalesRows(cards: SalesSourceCard[], items: SalesSourceItem[
         secondaryWeightKg: item.secondaryWeightKg,
         ...resolved,
         ...own,
-        ...resolveLine(own, resolved.quantity, prices.get(priceKey(card.orderDate, resolved.product))),
+        ...resolveLine(own, resolved.quantity),
         original,
         sellerId: (card.settings ? card.settings.sellerId : (s?.sellerId ?? null)) ?? card.defaultSellerId,
         paid: card.settings ? card.settings.paid : (s?.paid ?? false),

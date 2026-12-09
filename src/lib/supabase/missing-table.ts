@@ -22,7 +22,6 @@ const MIGRATION_OF_TABLE: Record<string, string> = {
   label_print_jobs: '0061_label_print_spooler.sql', // 라벨 출력 확정(스풀러 방식)
   settlement_shipping: '0062_settlement_shipping.sql',
   settlement_cards: '0064_settlement_cards.sql',
-  settlement_prices: '0065_settlement_purchase_lines.sql',
   settlement_supplier_payments: '0065_settlement_purchase_lines.sql',
   settlement_purchase_entries: '0082_settlement_purchase_ledger.sql', // 정산 매입 장부
   shipping_settings: '0062_settlement_shipping.sql', // 테이블이 아니라 terminals(quick_allowed)에 더한 열
