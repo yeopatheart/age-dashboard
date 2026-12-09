@@ -117,25 +117,54 @@ select.ak-input { padding-right: 2.25rem; }
 .ak-table-wrap.ak-limit { max-height: calc(var(--ak-head-h) + var(--ak-rows) * var(--ak-row-h) + 2px); overscroll-behavior: auto; }
 @media (max-width: 768px) { :root { --ak-rows: 6; } }
 
-/* 정산: 판매내역·매입내역을 한 화면에 쌓는다. DOM 순서(판매내역 → 매입내역)가 PC·휴대폰 공통의 위아래 순서다.
-   아주 넓은 화면(2400px 이상)에서만 판매내역(왼쪽)·매입내역(오른쪽)을 나란히 둔다. */
 /* 스크롤 영역(.main-content)의 위 여백(2.25rem)만큼 올려서, 스크롤하면 화면 맨 위에 붙게 한다.
    휴대폰은 기간 바가 두 줄(약 100px)이라 붙여 두면 화면을 너무 가려서 고정하지 않는다. */
 .ak-sticky { position: sticky; top: -2.25rem; z-index: 5; }
 @media (max-width: 768px) { .ak-sticky { position: static; } }
-.ak-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-block); align-items: start; }
-.ak-section { min-width: 0; }
-.ak-section-head { display: flex; align-items: baseline; gap: 0.6rem; cursor: pointer; list-style: none; padding: 0.1rem 0.1rem 0.5rem; }
-.ak-section-head::-webkit-details-marker { display: none; }
-.ak-section-head::before { content: '▾'; color: var(--muted-foreground); }
-.ak-section:not([open]) > .ak-section-head { padding-bottom: 0.1rem; }
-.ak-section:not([open]) > .ak-section-head::before { content: '▸'; }
-.ak-section-title { font-size: var(--fs-lg); font-weight: 800; }
-.ak-section-body { display: flex; flex-direction: column; gap: var(--space-block); min-width: 0; }
-@media (min-width: 2400px) { /* 표가 열 폭에 거의 들어가는 폭(매입내역 표가 약 1260px). 이보다 좁으면 한 열로 쌓는다 */
-  .ak-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ak-section-sales { order: 1; }
-  .ak-section-purchases { order: 2; }
+
+/* ─── 정산 화면 구역: 요약 띠 + 카드 3장(① 판매·배송비 · ② 매입 · ③ 손익·지급) ─────────────────────────────
+   · 구역마다 색(판매 파랑 · 매입 주황 · 손익/지급 초록), 번호 배지, 왼쪽 굵은 띠, 제목 줄 오른쪽의 그 구역 합계로 구분한다.
+   · 요약 띠는 그날 결과(판매 합계 · 매입 합계 · 수익 · 미지급)를 먼저 보여 준다. 카드 안의 도구줄·표는 테두리를 줄여 카드와 겹쳐 보이지 않게 한다. */
+.st-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-inner); }
+.st-tile { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; background: #fff; border: 1px solid var(--border); border-top: 3px solid var(--tile, var(--border)); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 0.7rem var(--space-card); }
+.st-tile-sales { --tile: #1d4ed8; }
+.st-tile-purchase { --tile: #b45309; }
+.st-tile-profit { --tile: #047857; }
+.st-tile-unpaid { --tile: #94a3b8; }
+.st-tile-unpaid.is-warn { --tile: #b45309; }
+.st-tile-label { font-size: var(--fs-xs); font-weight: 700; color: var(--muted-foreground); }
+.st-tile-value { font-size: var(--fs-num); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: anywhere; }
+.st-tile-value.is-negative, .st-card-total .is-negative { color: #b91c1c; }
+.st-tile-unpaid.is-warn .st-tile-value { color: #b45309; }
+.st-tile-sub { font-size: var(--fs-xs); color: var(--muted-foreground); }
+.st-card { --accent: var(--primary); --accent-bg: var(--muted); min-width: 0; background: #fff; border: 1px solid var(--border); border-left: 5px solid var(--accent); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden; }
+.st-card-sales { --accent: #1d4ed8; --accent-bg: #eff6ff; }
+.st-card-purchase { --accent: #b45309; --accent-bg: #fffbeb; }
+.st-card-report { --accent: #047857; --accent-bg: #ecfdf5; }
+.st-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.7rem; background: var(--accent-bg); border-bottom: 1px solid var(--border); padding: 0.75rem var(--space-card); }
+.st-card-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 999px; background: var(--accent); color: #fff; font-size: var(--fs-sm); font-weight: 800; }
+.st-card-title { margin: 0; font-size: var(--fs-lg); font-weight: 800; }
+.st-card-lead { font-size: var(--fs-sm); color: var(--muted-foreground); }
+.st-card-total { display: inline-flex; align-items: baseline; gap: 0.5rem; white-space: nowrap; }
+.st-card-total-label { font-size: var(--fs-sm); color: var(--muted-foreground); font-weight: 700; }
+.st-card-total strong { font-size: var(--fs-num); font-weight: 800; font-variant-numeric: tabular-nums; }
+.st-card-body { display: flex; flex-direction: column; gap: var(--space-inner); min-width: 0; padding: var(--space-card); }
+.st-card .ak-toolbar { box-shadow: none; border: 0; padding: 0; background: transparent; }
+.st-card .ak-table-wrap { box-shadow: none; border-radius: var(--radius); }
+.st-card-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; font-size: var(--fs-sm); }
+.st-warn { color: #b45309; }
+.st-add { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; background: var(--muted); border: 1px dashed #cbd5e1; border-radius: var(--radius); padding: 0.6rem 0.75rem; }
+.st-add .st-cell { background: #fff; border-color: var(--border); }
+.st-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-block); align-items: start; }
+@media (min-width: 1280px) { .st-pair:not(:has(> .st-sub:only-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.st-sub { display: flex; flex-direction: column; gap: var(--space-inner); min-width: 0; }
+.st-sub-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.st-sub-title { margin: 0; font-size: var(--fs-md); font-weight: 800; }
+@media (max-width: 768px) {
+  .st-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-card { border-left-width: 4px; }
+  .st-card-head { padding: 0.6rem var(--space-inner); }
+  .st-card-body { padding: var(--space-inner); }
 }
 
 /* 정산 맨 위 줄(SettlementBar): [‹ 날짜 › 오늘] + 엑셀 내보내기·가져오기. 알약 모양은 공용 컨트롤(globals.css .dn-*)이다. 휴대폰에서도 한 줄에 둔다. */
@@ -148,30 +177,22 @@ select.ak-input { padding-right: 2.25rem; }
 .st-sheet td { padding: 0 0.2rem; height: 2.5rem; }
 .st-sheet th { padding: 0 0.6rem; }
 .st-sheet th.ak-check, .st-sheet td.ak-check { padding-left: 0.75rem; }
-.st-sheet th:nth-child(2) { width: 17%; } /* 품목 */
-.st-sheet th:nth-child(3) { width: 7%; } /* 수량 */
-.st-sheet th:nth-child(4) { width: 5%; } /* 단위 */
-.st-sheet th:nth-child(5) { width: 9%; } /* 단가 */
-.st-sheet th:nth-child(6) { width: 10%; } /* 판매가 */
-.st-sheet th:nth-child(7) { width: 11%; } /* 매입처 */
-.st-sheet th:nth-child(8) { width: 9%; } /* 매입단가 */
-.st-sheet th:nth-child(9) { width: 10%; } /* 매입가 */
-.st-sheet th:nth-child(10) { width: 8%; } /* 수익 */
-.st-sheet th:last-child { width: 1%; }
+/* 열 너비: 표마다 <colgroup>으로 정한다(정산표 = 체크·품목·수량·단위·단가·판매가·메모·동작, 매입 장부 = 품목·매입처·수량·단가·금액·메모·동작). 체크박스 열은 고정 폭이고 남는 폭은 품목·메모가 나눠 갖는다. */
+.st-sheet { table-layout: fixed; min-width: 52rem; }
+.st-col-check { width: 2.75rem; }
+.st-col-product { width: 26%; }
+.st-col-supplier { width: 16%; }
+.st-col-qty { width: 6.5rem; }
+.st-col-unit { width: 4.5rem; }
+.st-col-money { width: 8.5rem; }
+.st-col-action { width: 5.5rem; }
 .st-cell { width: 100%; min-width: 4.5rem; height: 2.1rem; border: 1px solid transparent; border-radius: var(--radius-input); background: transparent; padding: 0 0.45rem; font: inherit; font-size: var(--input-fs, var(--fs-md)); color: var(--foreground); outline: none; }
 .st-cell:hover:not(:disabled) { border-color: var(--border); }
 .st-cell:focus { border-color: var(--primary); background: #fff; box-shadow: 0 0 0 2px rgba(0, 48, 87, 0.15); }
 .st-cell.is-num { text-align: right; font-variant-numeric: tabular-nums; }
 .st-cell.is-edited { background: #fffbeb; }
 .st-cell.is-auto { color: var(--muted-foreground); }
-.st-sheet td:nth-child(2) .st-cell { min-width: 8rem; font-weight: 600; }
-.st-sheet td:nth-child(4) .st-cell { min-width: 3.2rem; }
-.st-sheet td:nth-child(7) .st-cell { min-width: 6.5rem; }
-.st-sheet td:nth-child(11) .st-cell { min-width: 8rem; }
-.st-prices, .st-suppliers { display: flex; flex-direction: column; gap: var(--space-inner); }
-.st-price-table td, .st-supplier-table td { height: 2.4rem; }
-.st-price-table td:nth-child(3) .st-cell, .st-price-table td:nth-child(5) .st-cell { min-width: 6rem; }
-.st-price-table td:nth-child(4) .st-cell { min-width: 9rem; }
+.st-supplier-table td { height: 2.4rem; }
 .st-group td { background: #f1f5f9; height: auto; padding-top: 0.35rem; padding-bottom: 0.35rem; border-top: 1px solid var(--border); }
 .st-group-inner { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: var(--fs-sm); padding: 0 0.4rem; }
 .st-group-name { font-size: var(--fs-md); }
@@ -222,7 +243,6 @@ select.ak-input { padding-right: 2.25rem; }
 @media (max-width: 768px) {
   .ak-table .ak-select, .ak-table .ak-input { font-weight: 500; }
   .ak-toolbar { padding: 0.5rem var(--space-inner); gap: 0.5rem; }
-  .ak-section-head { padding: 0.1rem 0.1rem 0.4rem; }
   /* 정산 표의 선택칸(사업자 구분·입금)은 표 안 컨트롤 규칙(위)으로 표 본문과 같은 크기다. 높이·여백만 줄인다. */
   .ak-table-wrap.ak-limit select { height: var(--chip-h); padding: 0 1.9rem 0 0.75rem; background-position: right 0.55rem center; }
   .ak-table-wrap.ak-limit .ak-select-seller { min-width: 6.5rem; }

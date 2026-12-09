@@ -1,7 +1,8 @@
 'use client';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { deletePurchaseEntry, savePurchaseEntry, saveSupplierPaid } from './actions';
 import { Cell } from './sheet-cell';
+import { CardTotal, SettlementCard, type LedgerSummary } from './settlement-card';
 import { formatWon, parseWon, wonInputError } from '@/lib/money';
 import type { SalesRow } from '@/lib/settlement/sales';
 import {
@@ -27,6 +28,7 @@ export function PurchaseLedger({
   paidSupplierIds,
   salesLines,
   canEdit,
+  onSummary,
 }: {
   date: string;
   entries: PurchaseEntry[]; // 이 날짜의 매입 장부(서버 값)
@@ -34,6 +36,7 @@ export function PurchaseLedger({
   paidSupplierIds: string[]; // 오늘 지급 체크한 매입처
   salesLines: SalesRow[]; // 화면에 보이는(고친 값이 반영된) 오늘의 판매 줄 — 품목별 수익 계산용
   canEdit: boolean;
+  onSummary: (summary: LedgerSummary) => void; // 합계가 바뀔 때 화면 맨 위 요약 띠로 올려 보낸다
 }) {
   const tableRef = useRef<HTMLTableElement>(null);
   // 저장 결과를 기다리지 않고 화면에 바로 보이는 값(실패하면 되돌린다)
@@ -166,6 +169,9 @@ export function PurchaseLedger({
 
   const unpaid = groups.filter((g) => g.supplierId !== null && !g.paid && g.purchase > 0);
   const unpaidTotal = unpaid.reduce((s, g) => s + g.purchase, 0);
+  useEffect(() => {
+    onSummary({ purchaseTotal: totals.purchaseTotal, profitTotal: totals.profitTotal, unpaidTotal });
+  }, [onSummary, totals.purchaseTotal, totals.profitTotal, unpaidTotal]);
   const field = (key: keyof typeof draft, label: string, extra?: { list?: string; numeric?: boolean; wide?: boolean }) => (
     <input
       className={`st-cell${extra?.numeric ? ' is-num' : ''}`}
@@ -187,144 +193,165 @@ export function PurchaseLedger({
   );
 
   return (
-    <div className="st-ledger">
-      <div className="ak-toolbar" style={{ boxShadow: 'none' }}>
-        <strong>매입 장부</strong>
-        <span>총 매입 <strong>{formatWon(totals.purchaseTotal)}원</strong></span>
-        <span>수익 <strong style={{ color: red(totals.profitTotal) }}>{formatWon(totals.profitTotal)}원</strong></span>
-        <span className="ak-sub">{list.length}줄{totals.missingPrice > 0 ? ` · 매입 금액을 모르는 품목 ${totals.missingPrice}` : ''}</span>
-        <span className="ak-spacer" />
-        <span className="ak-sub" role="status" aria-live="polite">{saving > 0 ? '저장 중…' : ''}</span>
-      </div>
-      <datalist id="st-suppliers">{suppliers.map((x) => <option key={x.id} value={x.name} />)}</datalist>
-      <datalist id="st-products">{products.map((p) => <option key={p} value={p} />)}</datalist>
-      {error && <p className="ak-error ak-flash" role="alert">{error}</p>}
+    <>
+      <SettlementCard
+        n={2}
+        tone="purchase"
+        title="매입"
+        lead={
+          <>
+            {list.length}줄
+            {totals.missingPrice > 0 && <span className="st-warn"> · 매입 금액을 모르는 품목 {totals.missingPrice}</span>}
+            {saving > 0 && <span role="status" aria-live="polite"> · 저장 중…</span>}
+          </>
+        }
+        total={<CardTotal label="총 매입" value={`${formatWon(totals.purchaseTotal)}원`} />}
+      >
+        <datalist id="st-suppliers">{suppliers.map((x) => <option key={x.id} value={x.name} />)}</datalist>
+        <datalist id="st-products">{products.map((p) => <option key={p} value={p} />)}</datalist>
+        {error && <p className="ak-error ak-flash" role="alert">{error}</p>}
 
-      <div className="ak-table-wrap" style={{ maxHeight: '28rem' }}>
-        <table className="ak-table st-sheet" ref={tableRef} onKeyDown={onKeyDown}>
-          <thead>
-            <tr>
-              {ENTRY_COLS.map((c) => <th key={c} scope="col" className={NUMERIC.has(c) ? 'ak-right' : undefined}>{COL_LABEL[c]}</th>)}
-              <th aria-label="줄 동작" />
-            </tr>
-          </thead>
-          <tbody>
-            {list.length === 0 && <tr><td colSpan={ENTRY_COLS.length + 1} className="ak-muted" style={{ textAlign: 'center' }}>이 날짜에 적은 매입이 없습니다.{canEdit ? ' 아래에서 추가하세요.' : ''}</td></tr>}
-            {list.map((e, r) => {
-              const amount = entryAmount(e);
-              const name = `${e.product} ${supplierName(e.supplierId) || '매입처 미지정'}`;
-              const cell = (col: EntryCol, value: string, extra?: { muted?: boolean; list?: string }) => (
-                <td><Cell grid="ledger" r={r} c={col} numeric={NUMERIC.has(col)} value={value} label={`${name} ${COL_LABEL[col]}`} disabled={!canEdit} muted={extra?.muted} list={extra?.list} onCommit={(text) => void commitCell(e, col, text)} /></td>
-              );
-              return (
-                <tr key={e.id}>
-                  {cell('product', e.product, { list: 'st-products' })}
-                  {cell('supplier', supplierName(e.supplierId), { list: 'st-suppliers' })}
-                  {cell('quantity', quantityText(e.quantity))}
-                  {cell('unitPrice', formatWon(e.unitPrice))}
-                  {cell('amount', formatWon(amount), { muted: e.amount === null && amount !== null })}
-                  {cell('memo', e.memo)}
-                  <td className="ak-fit">{canEdit && <button className="ak-btn st-row-btn" onClick={() => void remove(e)} title="이 매입 줄을 지웁니다">삭제</button>}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {canEdit && (
-        <div className="ak-toolbar" style={{ boxShadow: 'none', flexWrap: 'wrap' }}>
-          {field('product', '품목', { list: 'st-products', wide: true })}
-          {field('supplier', '매입처', { list: 'st-suppliers', wide: true })}
-          {field('quantity', '수량(kg)', { numeric: true })}
-          {field('unitPrice', '매입 단가', { numeric: true })}
-          {field('amount', '매입 금액', { numeric: true })}
-          {field('memo', '메모', { wide: true })}
-          <button className="ak-btn ak-btn-primary" onClick={() => void add()} disabled={saving > 0}>＋ 매입 추가</button>
+        <div className="ak-table-wrap" style={{ maxHeight: '28rem' }}>
+          <table className="ak-table st-sheet st-ledger-table" ref={tableRef} onKeyDown={onKeyDown}>
+            <colgroup>
+              <col className="st-col-product" />
+              <col className="st-col-supplier" />
+              <col className="st-col-qty" />
+              <col className="st-col-money" />
+              <col className="st-col-money" />
+              <col />
+              <col className="st-col-action" />
+            </colgroup>
+            <thead>
+              <tr>
+                {ENTRY_COLS.map((c) => <th key={c} scope="col" className={NUMERIC.has(c) ? 'ak-right' : undefined}>{COL_LABEL[c]}</th>)}
+                <th aria-label="줄 동작" />
+              </tr>
+            </thead>
+            <tbody>
+              {list.length === 0 && <tr><td colSpan={ENTRY_COLS.length + 1} className="ak-muted" style={{ textAlign: 'center' }}>이 날짜에 적은 매입이 없습니다.</td></tr>}
+              {list.map((e, r) => {
+                const amount = entryAmount(e);
+                const name = `${e.product} ${supplierName(e.supplierId) || '매입처 미지정'}`;
+                const cell = (col: EntryCol, value: string, extra?: { muted?: boolean; list?: string }) => (
+                  <td><Cell grid="ledger" r={r} c={col} numeric={NUMERIC.has(col)} value={value} label={`${name} ${COL_LABEL[col]}`} disabled={!canEdit} muted={extra?.muted} list={extra?.list} onCommit={(text) => void commitCell(e, col, text)} /></td>
+                );
+                return (
+                  <tr key={e.id}>
+                    {cell('product', e.product, { list: 'st-products' })}
+                    {cell('supplier', supplierName(e.supplierId), { list: 'st-suppliers' })}
+                    {cell('quantity', quantityText(e.quantity))}
+                    {cell('unitPrice', formatWon(e.unitPrice))}
+                    {cell('amount', formatWon(amount), { muted: e.amount === null && amount !== null })}
+                    {cell('memo', e.memo)}
+                    <td className="ak-fit">{canEdit && <button className="ak-btn st-row-btn" onClick={() => void remove(e)} title="이 매입 줄을 지웁니다">삭제</button>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      )}
-      <p className="ak-meta">금액을 비워 두면 단가 × 수량으로 계산됩니다. 금액을 직접 적으면 그 값이 우선합니다. 같은 품목을 여러 매입처에서 사면 줄을 나눠 적으세요.</p>
 
-      {rows.length > 0 && (
-        <>
-          <div className="ak-toolbar" style={{ boxShadow: 'none' }}>
-            <strong>품목별 손익</strong>
-            <span className="ak-sub">수익 = 그 품목의 판매 합계 − 매입 합계(판매와 매입은 줄로 연결하지 않고 품목으로만 맞춥니다)</span>
+        {canEdit && (
+          <div className="st-add">
+            {field('product', '품목', { list: 'st-products', wide: true })}
+            {field('supplier', '매입처', { list: 'st-suppliers', wide: true })}
+            {field('quantity', '수량(kg)', { numeric: true })}
+            {field('unitPrice', '매입 단가', { numeric: true })}
+            {field('amount', '매입 금액', { numeric: true })}
+            {field('memo', '메모', { wide: true })}
+            <button className="ak-btn ak-btn-primary" onClick={() => void add()} disabled={saving > 0}>＋ 매입 추가</button>
           </div>
-          <div className="ak-table-wrap" style={{ maxHeight: '20rem' }}>
-            <table className="ak-table">
-              <thead>
-                <tr>
-                  <th scope="col">품목</th>
-                  <th scope="col" className="ak-right">판매</th>
-                  <th scope="col" className="ak-right">매입</th>
-                  <th scope="col" className="ak-right">수익</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const profit = profitOf(r);
-                  return (
-                    <tr key={r.key}>
-                      <td>{r.product}{r.salesCount === 0 && <span className="ak-sub"> · 판매 없음</span>}{r.salesPriced < r.salesCount && <span className="ak-sub" style={{ color: '#b45309' }}> · 판매가 미입력 {r.salesCount - r.salesPriced}줄</span>}</td>
-                      <td className="ak-right">{formatWon(r.salesTotal)}</td>
-                      <td className="ak-right">{r.price === null ? <span className="ak-sub">{list.some((e) => e.product === r.product) ? '금액 모름' : '매입 없음'}</span> : formatWon(r.price)}</td>
-                      <td className="ak-right" style={{ color: red(profit) }}>{profit === null ? '' : formatWon(profit)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+        )}
+      </SettlementCard>
 
-      {groups.length > 0 && (
-        <>
-          <div className="ak-toolbar" style={{ boxShadow: 'none' }}>
-            <strong>매입처별 지급</strong>
-            {unpaidTotal > 0 && <span style={{ color: '#b45309' }}>미지급 <strong>{formatWon(unpaidTotal)}원</strong> ({unpaid.length}곳)</span>}
-            <span className="ak-spacer" />
-            {canEdit && unpaid.length > 0 && <button className="ak-btn" disabled={saving > 0} onClick={() => unpaid.forEach((g) => void togglePaid(g.supplierId as string, true))}>미지급 모두 지급 체크</button>}
+      {(rows.length > 0 || groups.length > 0) && (
+        <SettlementCard
+          n={3}
+          tone="report"
+          title="손익 · 지급"
+          lead={unpaidTotal > 0 ? <span className="st-warn">미지급 {formatWon(unpaidTotal)}원 ({unpaid.length}곳)</span> : undefined}
+          total={<CardTotal label="수익" value={`${formatWon(totals.profitTotal)}원`} danger={totals.profitTotal < 0} />}
+        >
+          <div className="st-pair">
+            {rows.length > 0 && (
+              <div className="st-sub">
+                <h3 className="st-sub-title">품목별 손익</h3>
+                <div className="ak-table-wrap" style={{ maxHeight: '24rem' }}>
+                  <table className="ak-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">품목</th>
+                        <th scope="col" className="ak-right">판매</th>
+                        <th scope="col" className="ak-right">매입</th>
+                        <th scope="col" className="ak-right">수익</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((r) => {
+                        const profit = profitOf(r);
+                        return (
+                          <tr key={r.key}>
+                            <td>{r.product}{r.salesCount === 0 && <span className="ak-sub"> · 판매 없음</span>}{r.salesPriced < r.salesCount && <span className="st-warn"> · 판매가 미입력 {r.salesCount - r.salesPriced}줄</span>}</td>
+                            <td className="ak-right">{formatWon(r.salesTotal)}</td>
+                            <td className="ak-right">{r.price === null ? <span className="ak-sub">{list.some((e) => e.product === r.product) ? '금액 모름' : '매입 없음'}</span> : formatWon(r.price)}</td>
+                            <td className="ak-right" style={{ color: red(profit) }}>{profit === null ? '' : formatWon(profit)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {groups.length > 0 && (
+              <div className="st-sub">
+                <div className="st-sub-head">
+                  <h3 className="st-sub-title">매입처별 지급</h3>
+                  <span className="ak-spacer" />
+                  {canEdit && unpaid.length > 0 && <button className="ak-btn" disabled={saving > 0} onClick={() => unpaid.forEach((g) => void togglePaid(g.supplierId as string, true))}>미지급 모두 지급 체크</button>}
+                </div>
+                <div className="ak-table-wrap" style={{ maxHeight: '24rem' }}>
+                  <table className="ak-table st-supplier-table">
+                    <thead>
+                      <tr>
+                        <th scope="col" className="ak-check">지급</th>
+                        <th scope="col">매입처 / 품목</th>
+                        <th scope="col" className="ak-right">수량</th>
+                        <th scope="col" className="ak-right">매입 금액</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {groups.flatMap((g) => [
+                        <tr key={`${g.supplierId ?? 'none'}-head`} className="st-group">
+                          <td className="ak-check">
+                            {g.supplierId !== null && <input type="checkbox" checked={g.paid} disabled={!canEdit || saving > 0} onChange={(e) => void togglePaid(g.supplierId as string, e.target.checked)} aria-label={`${supplierName(g.supplierId)} 지급 완료`} />}
+                          </td>
+                          <td>
+                            <strong>{g.supplierId === null ? '매입처 미지정' : supplierName(g.supplierId)}</strong>
+                            {g.missing > 0 && <span className="st-warn"> · 금액 없는 줄 {g.missing}</span>}
+                          </td>
+                          <td />
+                          <td className="ak-right"><strong>{formatWon(g.purchase)}</strong></td>
+                        </tr>,
+                        ...g.products.map((p) => (
+                          <tr key={`${g.supplierId ?? 'none'}-${p.product}`}>
+                            <td />
+                            <td style={{ paddingLeft: '1.2rem' }}>{p.product} <span className="ak-sub">{p.lines}줄</span></td>
+                            <td className="ak-right">{quantityText(p.quantity)}</td>
+                            <td className="ak-right">{formatWon(p.purchase)}</td>
+                          </tr>
+                        )),
+                      ])}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
-          <div className="ak-table-wrap" style={{ maxHeight: '20rem' }}>
-            <table className="ak-table st-supplier-table">
-              <thead>
-                <tr>
-                  <th scope="col" className="ak-check">지급</th>
-                  <th scope="col">매입처 / 품목</th>
-                  <th scope="col" className="ak-right">수량</th>
-                  <th scope="col" className="ak-right">매입 금액</th>
-                </tr>
-              </thead>
-              <tbody>
-                {groups.flatMap((g) => [
-                  <tr key={`${g.supplierId ?? 'none'}-head`} className="st-group">
-                    <td className="ak-check">
-                      {g.supplierId !== null && <input type="checkbox" checked={g.paid} disabled={!canEdit || saving > 0} onChange={(e) => void togglePaid(g.supplierId as string, e.target.checked)} aria-label={`${supplierName(g.supplierId)} 지급 완료`} />}
-                    </td>
-                    <td>
-                      <strong>{g.supplierId === null ? '매입처 미지정' : supplierName(g.supplierId)}</strong>
-                      {g.missing > 0 && <span className="ak-sub" style={{ color: '#b45309' }}> · 금액 없는 줄 {g.missing}</span>}
-                      {g.supplierId === null && <span className="ak-sub"> · 매입처를 정하면 지급 체크를 할 수 있습니다</span>}
-                    </td>
-                    <td />
-                    <td className="ak-right"><strong>{formatWon(g.purchase)}</strong></td>
-                  </tr>,
-                  ...g.products.map((p) => (
-                    <tr key={`${g.supplierId ?? 'none'}-${p.product}`}>
-                      <td />
-                      <td style={{ paddingLeft: '1.2rem' }}>{p.product} <span className="ak-sub">{p.lines}줄</span></td>
-                      <td className="ak-right">{quantityText(p.quantity)}</td>
-                      <td className="ak-right">{formatWon(p.purchase)}</td>
-                    </tr>
-                  )),
-                ])}
-              </tbody>
-            </table>
-          </div>
-        </>
+        </SettlementCard>
       )}
-    </div>
+    </>
   );
 }

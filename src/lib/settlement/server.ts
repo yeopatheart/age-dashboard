@@ -8,7 +8,6 @@ import { stageOfCard, type LabelRow } from '@/lib/overview';
 import { businessIdsInBothRounds, roundLabel } from '@/lib/orders';
 import { buildSalesRows, type SalesRow, type SalesSourceCard, type SalesSourceItem, type StoredSale } from './sales';
 import { paymentKey, type PurchaseEntry } from './purchases';
-import { priceKey, type PriceEntry } from './pricing';
 import { missingTable } from '@/lib/supabase/missing-table';
 import { buildShippingRows, ratesFor, type ShippingCard, type ShippingRow, type StoredShipping, type ShippingMethod } from './shipping';
 
@@ -56,7 +55,7 @@ async function loadCardSettings(supabase: Client, cardIds: string[]): Promise<Ma
   }
 }
 
-export async function loadSalesAndCards(supabase: Client, from: string, to: string): Promise<{ rows: SalesRow[]; doneCards: DoneCard[]; cardSettingsAvailable: boolean; pricesAvailable: boolean; prices: StoredPrice[] }> {
+export async function loadSalesAndCards(supabase: Client, from: string, to: string): Promise<{ rows: SalesRow[]; doneCards: DoneCard[]; cardSettingsAvailable: boolean }> {
   const [dailies, businesses, terminalsResult, sellerDefaults] = await Promise.all([
     fetchAll(
       (a, b) =>
@@ -75,7 +74,7 @@ export async function loadSalesAndCards(supabase: Client, from: string, to: stri
     loadBusinessSellerDefaults(supabase),
   ]);
   if (terminalsResult.error) throw new Error(`터미널 조회 실패: ${terminalsResult.error.message}`);
-  if (dailies.length === 0) return { rows: [], doneCards: [], cardSettingsAvailable: true, pricesAvailable: true, prices: [] };
+  if (dailies.length === 0) return { rows: [], doneCards: [], cardSettingsAvailable: true };
   const ids = dailies.map((d) => d.id);
 
   const [itemRows, labelRows, recordRows, cardSettings] = await Promise.all([
@@ -163,15 +162,13 @@ export async function loadSalesAndCards(supabase: Client, from: string, to: stri
     paid: s.paid,
     memo: s.memo,
   }));
-  const priceRows = await loadPrices(supabase, from, to);
-  const priceMap = new Map<string, PriceEntry>((priceRows ?? []).map((p) => [priceKey(p.orderDate, p.product), p]));
 
   const doneCards: DoneCard[] = dailies.flatMap((d, i) =>
     cards[i].stage === 'done'
       ? [{ id: d.id, orderDate: d.order_date, name: cards[i].name, businessId: d.business_id, terminalId: d.terminal_id, terminal: cards[i].terminal, boxes: submittedBoxes.get(d.id) ?? (parcelOf(d.terminal_id) ? 1 : 0), sellerId: cards[i].settings?.sellerId ?? cards[i].defaultSellerId, paid: cards[i].settings ? cards[i].settings.paid : null }]
       : [],
   );
-  return { rows: buildSalesRows(cards, items, stored, priceMap), doneCards, cardSettingsAvailable: cardSettings !== null, pricesAvailable: priceRows !== null, prices: priceRows ?? [] };
+  return { rows: buildSalesRows(cards, items, stored), doneCards, cardSettingsAvailable: cardSettings !== null };
 }
 
 // 정산 배송비 줄: 출고 완료 카드마다 저장한 값 + 설정(터미널 박스당 금액·퀵 가능, 고객사 퀵 이용)으로 자동 산정한 줄.
@@ -217,25 +214,6 @@ export async function loadShippingRows(supabase: Client, doneCards: DoneCard[], 
     };
   });
   return { rows: buildShippingRows(cards, stored), cards };
-}
-
-// 날짜별 품목 단가표(0065, 판매 단가만). 테이블이 아직 없으면 null(마이그레이션 전: 단가표 없이 줄 값만 쓴다).
-export interface StoredPrice extends PriceEntry {
-  orderDate: string;
-  product: string;
-}
-
-export async function loadPrices(supabase: Client, from: string, to: string): Promise<StoredPrice[] | null> {
-  try {
-    const rows = await fetchAll(
-      (a, b) => supabase.from('settlement_prices').select('order_date, product_name, sale_unit_price').gte('order_date', from).lte('order_date', to).order('order_date').order('product_name').range(a, b),
-      '정산 품목 단가표 조회 실패: ',
-    );
-    return rows.map((r) => ({ orderDate: r.order_date, product: r.product_name, saleUnitPrice: r.sale_unit_price === null ? null : Number(r.sale_unit_price) }));
-  } catch (e) {
-    if (missingTable(e) !== null) return null;
-    throw e;
-  }
 }
 
 // 정산 매입 장부(0082)의 줄. 테이블이 아직 없으면 null(마이그레이션 전: 매입 장부 없이 판매만 쓴다).

@@ -2,7 +2,7 @@
 // 화면(sheet-client.tsx)은 칸 하나 수정·여러 칸 붙여넣기·아래로 채우기를 모두 editLine / editShipping 한 길로 처리한다. 결정은 docs/decisions/2026-11-14-settlement-sheet.md.
 import type { SalesRow } from './sales.ts'; // 상대 경로+.ts: 단위 테스트(node --test)가 @ 별칭을 못 푼다
 import { MAX_PRODUCT_LEN, MAX_QUANTITY, MAX_UNIT_LEN, type SalesLineFields } from './sales-edit.ts';
-import { amountOf, isAutoAmount, resolveLine, priceKey, type PriceEntry } from './pricing.ts';
+import { amountOf, isAutoAmount, resolveLine } from './pricing.ts';
 import { MAX_BOXES, shippingUnit, suggestAmount, type ShippingRow } from './shipping.ts';
 import { parseWon, wonInputError } from '../money.ts';
 
@@ -57,8 +57,8 @@ export function groupTotals(g: SheetGroup): { goods: number; shipping: number; t
 }
 
 // 줄에서 고친 값(own)과 날짜별 품목 단가표로 "실제로 쓰는 값"을 다시 계산한 줄(칸을 고치거나 단가표를 고치면 화면이 이 함수로 다시 그려진다).
-export function withEffective(row: SalesRow, prices: ReadonlyMap<string, PriceEntry>): SalesRow {
-  return { ...row, ...resolveLine(row, row.quantity, prices.get(priceKey(row.orderDate, row.product))) };
+export function withEffective(row: SalesRow): SalesRow {
+  return { ...row, ...resolveLine(row, row.quantity) };
 }
 
 // 수량 칸: "1.1", "1,200.5" 같은 숫자(소수 둘째 자리까지). 아니면 null.
