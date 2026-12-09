@@ -152,6 +152,20 @@ select.ak-input { padding-right: 2.25rem; }
 .st-card .ak-toolbar { box-shadow: none; border: 0; padding: 0; background: transparent; }
 .st-card .ak-table-wrap { box-shadow: none; border-radius: var(--radius); }
 .st-card-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; font-size: var(--fs-sm); }
+/* 고객을 고르면 나타나는 일괄 바는 새 줄을 만들지 않고 검색창 오른쪽에 붙는다(PC). 휴대폰은 화면 아래 고정(.ak-bulk-fixed). */
+@media (min-width: 769px) {
+  .st-card-tools .ak-bulk { flex-direction: row; align-items: center; gap: 0.5rem; padding: 0.2rem 0.4rem 0.2rem 0.9rem; border-radius: 999px; }
+  .st-card-tools .ak-bulk-head { font-size: var(--fs-sm); flex-wrap: nowrap; gap: 0.4rem; white-space: nowrap; }
+}
+/* PC는 행 높이를 낮춰 한 화면에 더 많은 줄이 보이게 한다. 휴대폰은 터치 크기(--ctl-h)를 지킨다. */
+@media (min-width: 769px) {
+  .st-card .ak-table th { height: 2rem; }
+  .st-card .ak-table td { height: 2.1rem; }
+  .st-sheet .st-cell { height: 1.75rem; }
+  .st-card .ak-table .st-group td { height: auto; padding-top: 0.2rem; padding-bottom: 0.2rem; }
+  .st-group .ak-select { height: 1.75rem; padding-left: 0.8rem; }
+  .st-card .st-row-btn { height: 1.6rem; }
+}
 .st-warn { color: #b45309; }
 .st-add { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; background: var(--muted); border: 1px dashed #cbd5e1; border-radius: var(--radius); padding: 0.6rem 0.75rem; }
 .st-add .st-cell { background: #fff; border-color: var(--border); }
