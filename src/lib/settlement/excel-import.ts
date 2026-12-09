@@ -1,45 +1,59 @@
-// 정산 엑셀 가져오기의 계획 만들기(순수 함수). 정산표와 같은 모양의 한 시트(고객 줄 · 상품 줄 · 배송비 줄)와 품목 단가표 시트를 읽은 값과
-// 지금 DB 값을 견주어 "무엇이 어떻게 바뀌는지"(변경 목록)와 오류를 만든다. 화면 미리보기와 서버 적용이 같은 함수를 쓴다 — 적용은 항상 서버가 DB를 다시 읽어 이 계획을 새로 만든다.
-// 규칙(결정: docs/decisions/2026-11-14-settlement-sheet.md): 빈 칸 = 변경 없음 / 삭제 없음 / 행은 숨김 키 열로 찾는다 / 오류가 하나라도 있으면 아무것도 적용하지 않는다.
-// 칸을 고치는 규칙은 정산 화면과 같다(sheet.ts의 editLineCells·editShippingCells를 그대로 쓴다): 엑셀에는 "실제로 쓰는 값"(줄에서 고친 값 또는 단가표를 따르는 값)이 들어 있으므로,
-// 지금 값과 같은 칸은 건드리지 않고 다른 칸만 줄에서 고친 값으로 저장한다.
+// 정산 엑셀 가져오기의 계획 만들기(순수 함수). 파일은 두 시트다: 정산(판매 + 배송비 + 고객을 한 줄씩 펼친 평면 표)과 매입(그날 매입 장부).
+// 읽은 값과 지금 DB 값을 견주어 "무엇이 어떻게 바뀌는지"(변경 목록)와 오류·경고를 만든다. 화면 미리보기와 서버 적용이 같은 함수를 쓴다 — 적용은 항상 서버가 DB를 다시 읽어 이 계획을 새로 만든다.
+// 규칙(결정: docs/decisions/2026-12-10-settlement-excel-v2.md):
+//  - 정산 시트: 행은 숨김 키 열로 찾는다. 키 없는 줄(새 줄)은 만들 수 없다. 빈 칸 = 변경 없음(입금만 예외: 빈 칸 = 미입금, 내보낼 때 "완료"/빈칸으로 쓰기 때문). 내보낸 뒤 주문이 바뀌어 없어진 줄은 오류가 아니라 경고로 건너뛴다.
+//  - 사업자구분·입금은 고객 단위 값이라 그 고객의 모든 줄에 같은 값이 반복된다. 한 고객 안에서 값이 다르면 오류다.
+//  - 금액 = 수량 × 단가(엑셀 수식). 직접 덮어쓴 금액이 우선하고, 수식이 다시 계산되지 않은 파일(금액이 그대로인데 수량·단가만 바뀜)은 수량 × 단가로 계산한다.
+//  - 매입 시트: 장부 그대로다(빈 칸 = 빈 값). 키가 있으면 수정, 키 없는 줄은 새 매입(삭제는 정산 화면의 매입 장부에서 한다). 이미 반영된 새 줄은 다시 만들지 않는다(같은 파일을 다시 가져와도 안전).
+//  - 오류가 하나라도 있으면 아무것도 적용하지 않는다.
+// 정산 화면과 같은 규칙으로 칸을 고친다(sheet.ts의 editLineCells·editShippingCells, purchases.ts의 applyEntryCell을 그대로 쓴다).
 import type { SalesRow } from './sales.ts'; // 상대 경로+.ts: 단위 테스트(node --test)가 @ 별칭을 못 푼다
 import type { SalesLineFields } from './sales-edit.ts';
-import type { PriceEntry } from './pricing.ts';
-import { MAX_SHIPPING_AMOUNT, SHIPPING_METHODS, parseShippingMethod, shippingKey, shippingLabel, type ShippingCard, type ShippingInput, type ShippingRow } from './shipping.ts';
+import { MAX_SHIPPING_AMOUNT, shippingLabel, shippingUnit, suggestAmount, type ShippingCard, type ShippingInput, type ShippingRow } from './shipping.ts';
 import { buildGroups, editLineCells, editShippingCells, type SheetCol } from './sheet.ts';
+import { applyEntryCell, entryAmount, purchaseEntryError, type EntryCol, type PurchaseEntry, type PurchaseEntryInput } from './purchases.ts';
 
 // 시트 이름과 머리글(내보내기와 가져오기가 같이 쓴다). 가져올 때는 머리글 이름으로 열을 찾으므로 열 순서를 바꿔도 된다.
-export const SHEET_MAIN = '정산표';
-export const SHEET_PRICES = '단가표';
-export const SHEET_PURCHASES = '매입'; // 내보내기 전용(읽기 전용 참고 시트). 가져오기는 읽지 않는다
+export const SHEET_MAIN = '정산';
+export const SHEET_PURCHASES = '매입';
 export const SHEET_INFO = '정보'; // 숨김: 정산일(B1). 다른 날짜 파일을 잘못 가져오는 것을 막는다
-export const SHEET_LISTS = '목록'; // 숨김: 사업자구분·배송비 수단·고객명 선택 목록
 export const COL = {
-  key: '키',
-  kind: '구분',
+  key: '키', // 숨김
+  terminal: '터미널',
   customer: '고객명',
+  kind: '구분',
   product: '품목', // 배송비 줄은 수단(버스·퀵·택배)
-  quantity: '수량', // 배송비 줄은 박스 수
+  order: '주문', // 주문 목록의 수량·단위(참고용)
+  quantity: '수량', // 배송비 줄은 출고 박스 수
   unit: '단위',
-  unitPrice: '단가',
-  price: '판매가', // 배송비 줄은 배송비
-  memo: '메모',
-  seller: '사업자구분', // 고객 줄에만 있다
-  paid: '입금', // 고객 줄에만 있다
-  saleUnit: '판매 단가', // 단가표 시트
+  unitPrice: '단가', // 배송비 줄은 박스당 금액
+  amount: '금액', // 수량 × 단가(수식)
+  seller: '사업자구분',
+  paid: '입금',
+  memo: '메모', // 상품·배송비 줄의 메모
 } as const;
-// 구분 열의 값: 고객 줄(사업자구분·입금), 상품 줄, 배송비 줄
-export const KIND_CUSTOMER = '고객';
+export const PCOL = {
+  key: '키', // 숨김
+  product: '품목',
+  supplier: '매입처',
+  quantity: '수량',
+  unitPrice: '단가',
+  amount: '금액',
+  memo: '메모',
+} as const;
+// 구분 열의 값: 상품 줄, 배송비 줄
 export const KIND_LINE = '상품';
 export const KIND_SHIPPING = '배송비';
+export const PAID_TEXT = '완료'; // 입금 칸: 입금했으면 "완료", 아니면 빈칸
 // 키 열의 접두사(행 종류를 알아보는 데 쓴다)
-export const KEY_CARD = 'card:';
 export const KEY_ITEM = 'item:';
 export const KEY_SHIP = 'ship:';
+export const KEY_ENTRY = 'entry:';
 
-export const MAIN_HEADERS: string[] = [COL.key, COL.kind, COL.customer, COL.product, COL.quantity, COL.unit, COL.unitPrice, COL.price, COL.memo, COL.seller, COL.paid];
-export const PRICE_HEADERS: string[] = [COL.key, COL.product, COL.saleUnit];
+export const MAIN_HEADERS: string[] = [COL.key, COL.terminal, COL.customer, COL.kind, COL.product, COL.order, COL.quantity, COL.unit, COL.unitPrice, COL.amount, COL.seller, COL.paid, COL.memo];
+export const PURCHASE_HEADERS: string[] = [PCOL.key, PCOL.product, PCOL.supplier, PCOL.quantity, PCOL.unitPrice, PCOL.amount, PCOL.memo];
+export const MAIN_HEADER_ROW = 2; // 1행은 필터 합계 칸
+export const PURCHASE_HEADER_ROW = 1;
 
 // 파일에서 읽은 값(화면이 exceljs로 읽어 단순한 값으로 바꿔서 서버에 보낸다)
 export type Cell = string | number | null;
@@ -50,7 +64,7 @@ export interface RawRow {
 export interface ParsedWorkbook {
   date: string | null; // 정보 시트의 정산일
   main: RawRow[] | null; // 시트가 없으면 null(그 시트는 건너뛴다)
-  prices: RawRow[] | null;
+  purchases: RawRow[] | null;
 }
 
 // 지금 DB 값(서버가 날짜 하루치를 읽은 것)
@@ -59,7 +73,8 @@ export interface ImportContext {
   sales: SalesRow[]; // 실제로 쓰는 값(effective)과 줄에서 고친 값(own)이 모두 들어 있다
   shipping: { rows: ShippingRow[]; cards: ShippingCard[] } | null; // null = 배송비 테이블 없음(마이그레이션 전)
   sellers: { id: string; name: string }[];
-  prices: Map<string, PriceEntry> | null; // 오늘의 단가표(품목 → 값). null = 단가표 테이블 없음(0065 전)
+  suppliers: { id: string; name: string }[];
+  purchases: PurchaseEntry[] | null; // 오늘의 매입 장부. null = 장부 테이블 없음(0082 전)
   cardSettingsAvailable: boolean; // 고객 단위 사업자·입금 테이블(0064)이 있는지
 }
 
@@ -95,17 +110,19 @@ export interface ShippingChange {
   input: ShippingInput; // 바뀐 뒤의 전체 값
   diffs: Diff[];
 }
-export interface PriceChange {
-  product: string;
-  entry: PriceEntry; // 바뀐 뒤의 전체 값
+export interface PurchaseChange {
+  id: string | null; // null = 새 매입 줄
+  label: string;
+  input: PurchaseEntryInput; // 바뀐 뒤의 전체 값
   diffs: Diff[];
 }
 export interface ImportPlan {
   cards: CardChange[];
   sales: SalesChange[];
   shipping: ShippingChange[];
-  prices: PriceChange[];
+  purchases: PurchaseChange[];
   errors: ImportIssue[];
+  warnings: ImportIssue[]; // 건너뛴 줄 등(적용을 막지 않는다)
   skippedSheets: string[]; // 파일에 없어서 건너뛴 시트
 }
 
@@ -143,22 +160,30 @@ function duplicateKeys(issues: Issues, sheet: string, rows: RawRow[]): Set<strin
   return dup;
 }
 
-// 고객 줄의 사업자구분 칸: "미지정"은 null, 사업자 관리에 있는 이름은 id, 모르는 이름은 undefined.
+// 사업자구분 칸: "미지정"은 null, 사업자 관리에 있는 이름은 id, 모르는 이름은 undefined.
 function resolveSeller(t: string, sellers: ImportContext['sellers']): string | null | undefined {
   if (t === '미지정') return null;
   return sellers.find((s) => s.name === t)?.id;
 }
 const sellerLabel = (id: string | null, sellers: ImportContext['sellers']) => (id === null ? '미지정' : (sellers.find((s) => s.id === id)?.name ?? '(알 수 없음)'));
 
-// ── 정산표 시트 ────────────────────────────────────────────────────────────
+// 입금 칸: "완료"·Y 등은 true, 빈칸·N 등은 false, 그 밖의 글자는 undefined(오류).
+function parsePaid(c: Cell | undefined): boolean | undefined {
+  const t = text(c).toUpperCase();
+  if (t === '') return false;
+  if (['완료', 'Y', 'YES', 'O', '예', 'TRUE'].includes(t)) return true;
+  if (['N', 'NO', 'X', '아니오', '미입금', '미완료', 'FALSE'].includes(t)) return false;
+  return undefined;
+}
 
-// 상품 줄의 칸: 머리글 → 정산 화면의 열
+// ── 정산 시트 ──────────────────────────────────────────────────────────────
+
+// 상품 줄에서 가져오는 칸: 머리글 → 정산 화면의 열(품목·터미널·고객명·주문은 참고용이라 읽지 않는다)
 const LINE_CELLS: { col: SheetCol; header: string; label: string; numeric: boolean }[] = [
-  { col: 'product', header: COL.product, label: '품목', numeric: false },
   { col: 'quantity', header: COL.quantity, label: '수량', numeric: true },
   { col: 'unit', header: COL.unit, label: '단위', numeric: false },
   { col: 'unitPrice', header: COL.unitPrice, label: '단가', numeric: true },
-  { col: 'price', header: COL.price, label: '판매가', numeric: true },
+  { col: 'price', header: COL.amount, label: '금액', numeric: true },
   { col: 'memo', header: COL.memo, label: '메모', numeric: false },
 ];
 
@@ -174,7 +199,15 @@ function currentLineValue(row: SalesRow, col: SheetCol): number | string | null 
   }
 }
 
-function planMain(ctx: ImportContext, rows: RawRow[], issues: Issues): { cards: CardChange[]; sales: SalesChange[]; shipping: ShippingChange[] } {
+// 한 고객(카드) 안의 사업자구분·입금 값이 줄마다 같은지 모으는 상자
+interface CardVotes {
+  customer: string;
+  firstRow: number;
+  sellers: Map<string, number>; // 값 → 처음 나온 행
+  paids: Map<boolean, number>;
+}
+
+function planMain(ctx: ImportContext, rows: RawRow[], issues: Issues, warnings: Issues): { cards: CardChange[]; sales: SalesChange[]; shipping: ShippingChange[] } {
   const out = { cards: [] as CardChange[], sales: [] as SalesChange[], shipping: [] as ShippingChange[] };
   const sheet = SHEET_MAIN;
   const shippingRows = ctx.shipping?.rows ?? [];
@@ -182,53 +215,34 @@ function planMain(ctx: ImportContext, rows: RawRow[], issues: Issues): { cards: 
   const lineById = new Map(ctx.sales.map((s) => [s.itemId, s]));
   const shipByKey = new Map(shippingRows.map((s) => [s.key, s]));
   const dup = duplicateKeys(issues, sheet, rows);
-  const newShipKeys = new Set<string>();
+  const votes = new Map<string, CardVotes>();
+
+  // 고객 단위 값 한 표 던지기: 사업자구분이 비어 있으면 건너뛰고(변경 없음) 입금이 비어 있으면 미입금으로 센다.
+  const vote = (cardId: string, customer: string, r: RawRow) => {
+    let v = votes.get(cardId);
+    if (!v) {
+      v = { customer, firstRow: r.row, sellers: new Map(), paids: new Map() };
+      votes.set(cardId, v);
+    }
+    const seller = text(r.cells[COL.seller]);
+    if (seller !== '' && !v.sellers.has(seller)) v.sellers.set(seller, r.row);
+    const paid = parsePaid(r.cells[COL.paid]);
+    if (paid === undefined) issue(issues, sheet, r.row, `'${COL.paid}' 값이 올바르지 않습니다: ${text(r.cells[COL.paid])} ("${PAID_TEXT}" 또는 빈칸)`);
+    else if (!v.paids.has(paid)) v.paids.set(paid, r.row);
+  };
 
   for (const r of rows) {
     const key = text(r.cells[COL.key]);
     if (key !== '' && dup.has(key)) continue;
-    const before = issues.length;
-
-    // ── 고객 줄: 사업자구분·입금(고객 카드 단위) ──
-    if (key.startsWith(KEY_CARD)) {
-      const g = groupByCard.get(key.slice(KEY_CARD.length));
-      if (!g) {
-        issue(issues, sheet, r.row, '이 날짜의 고객이 아닙니다(내보낸 뒤 주문이 바뀌었거나 다른 파일입니다)');
-        continue;
-      }
-      const change: CardChange = { cardId: g.cardId, label: g.customer, diffs: [] };
-      const sellerCell = r.cells[COL.seller];
-      if (!isBlank(sellerCell)) {
-        const id = resolveSeller(text(sellerCell), ctx.sellers);
-        if (id === undefined) issue(issues, sheet, r.row, `'사업자구분'이 사업자 관리에 없습니다: ${text(sellerCell)}`);
-        else if (id !== g.sellerId) {
-          change.sellerId = id;
-          change.diffs.push({ field: '사업자구분', before: sellerLabel(g.sellerId, ctx.sellers), after: sellerLabel(id, ctx.sellers) });
-        }
-      }
-      const paidCell = r.cells[COL.paid];
-      if (!isBlank(paidCell)) {
-        const t = text(paidCell).toUpperCase();
-        if (t !== 'Y' && t !== 'N') issue(issues, sheet, r.row, `'입금' 값이 올바르지 않습니다: ${text(paidCell)} (Y 또는 N)`);
-        else if ((t === 'Y') !== g.paid) {
-          change.paid = t === 'Y';
-          change.diffs.push({ field: '입금', before: g.paid ? 'Y' : 'N', after: t });
-        }
-      }
-      if (issues.length === before && change.diffs.length > 0) {
-        if (!ctx.cardSettingsAvailable) issue(issues, sheet, r.row, '고객 단위 사업자구분·입금 테이블이 아직 없습니다(마이그레이션 0064 적용 필요)');
-        else out.cards.push(change);
-      }
-      continue;
-    }
 
     // ── 상품 줄 ──
     if (key.startsWith(KEY_ITEM)) {
       const row = lineById.get(key.slice(KEY_ITEM.length));
       if (!row) {
-        issue(issues, sheet, r.row, '이 날짜의 판매내역에 없는 행입니다(내보낸 뒤 주문이 바뀌었거나 다른 파일입니다)');
+        issue(warnings, sheet, r.row, '이 날짜의 판매내역에 없는 줄이라 건너뜁니다(내보낸 뒤 주문이 바뀌었거나 다른 파일입니다)');
         continue;
       }
+      vote(row.cardId, row.customer, r);
       // 지금 값과 다른 칸만 모은다(빈 칸·같은 값은 건너뛴다). 단가표를 따르는 값이 들어 있는 칸을 그대로 두면 그대로 단가표를 따른다.
       const cells: [SheetCol, string][] = [];
       const diffs: Diff[] = [];
@@ -259,85 +273,112 @@ function planMain(ctx: ImportContext, rows: RawRow[], issues: Issues): { cards: 
 
     // ── 배송비 줄(기존) ──
     if (key.startsWith(KEY_SHIP)) {
-      const base = shipByKey.get(key.slice(KEY_SHIP.length));
+      const shipKey = key.slice(KEY_SHIP.length);
+      const base = shipByKey.get(shipKey);
       if (!base) {
-        issue(issues, sheet, r.row, '이 날짜의 배송비 줄에 없는 행입니다(내보낸 뒤 주문이 바뀌었거나 다른 파일입니다)');
+        issue(warnings, sheet, r.row, '이 날짜의 배송비 줄에 없어 건너뜁니다(내보낸 뒤 주문이 바뀌었거나 다른 파일입니다)');
         continue;
       }
-      const change = shippingChange(base, r, issues, sheet, false);
+      vote(base.cardId, base.customer, r);
+      const change = shippingChange(base, r, issues, sheet);
       if (change) out.shipping.push(change);
       continue;
     }
 
-    // ── 키가 없는 줄: 새 배송비 줄(구분 = 배송비, 고객명·수단·배송비) ──
+    // ── 키가 없는 줄: 엑셀로는 새 줄을 만들 수 없다(상품·고객은 주문 목록, 배송비는 정산 화면의 '＋ 배송비') ──
     if (key === '') {
-      if (text(r.cells[COL.kind]) !== KIND_SHIPPING) {
-        issue(issues, sheet, r.row, `키가 비어 있습니다. 새 줄은 구분을 '${KIND_SHIPPING}'로 적은 배송비 줄만 만들 수 있습니다(키 열을 지우지 마세요)`);
-        continue;
-      }
-      if (!ctx.shipping) {
-        issue(issues, sheet, r.row, '배송비 테이블이 아직 없습니다(마이그레이션 0062·0063 적용 필요)');
-        continue;
-      }
-      const customer = text(r.cells[COL.customer]);
-      const method = parseShippingMethod(text(r.cells[COL.product]));
-      if (customer === '' || method === null) {
-        issue(issues, sheet, r.row, `새 배송비 줄은 '고객명'과 '품목'(수단: ${SHIPPING_METHODS.map((m) => m.label).join('·')})을 모두 적어야 합니다`);
-        continue;
-      }
-      const matched = ctx.shipping.cards.filter((c) => c.customer === customer);
-      if (matched.length !== 1) {
-        issue(issues, sheet, r.row, matched.length === 0 ? `이 날짜에 출고가 끝난 고객이 아닙니다: ${customer}` : `같은 이름의 카드가 ${matched.length}개라 정할 수 없습니다: ${customer} (정산 화면의 '＋ 배송비'로 넣으세요)`);
-        continue;
-      }
-      const card = matched[0];
-      const k = shippingKey(card.cardId, method);
-      if (shipByKey.has(k) || newShipKeys.has(k)) {
-        issue(issues, sheet, r.row, `이미 있는 줄입니다: ${customer} · ${shippingLabel(method)} (그 줄의 값을 고치세요)`);
-        continue;
-      }
-      newShipKeys.add(k);
-      const base: ShippingRow = { key: k, cardId: card.cardId, orderDate: card.orderDate, customer: card.customer, terminal: card.terminal, method, boxes: card.boxes, rate: null, amount: null, saved: false, sellerId: card.sellerId, paid: card.paid ?? false, memo: '', quickBlocked: false };
-      const change = shippingChange(base, r, issues, sheet, true);
-      if (change) out.shipping.push(change);
+      issue(issues, sheet, r.row, "키가 없는 줄은 가져올 수 없습니다. 새 배송비 줄은 정산 화면의 '＋ 배송비'로 넣고, 상품은 주문 목록에서 만들어집니다(내보낸 줄의 키 열을 지우지 마세요)");
       continue;
     }
 
     issue(issues, sheet, r.row, '키를 알아볼 수 없습니다(키 열을 고치지 마세요)');
   }
+
+  // 고객 단위 값: 한 고객의 모든 줄이 같은 값이어야 한다.
+  for (const [cardId, v] of votes) {
+    const g = groupByCard.get(cardId);
+    if (!g) continue;
+    const change: CardChange = { cardId, label: g.customer, diffs: [] };
+    if (v.sellers.size > 1) {
+      issue(issues, sheet, v.firstRow, `같은 고객(${g.customer})의 줄마다 '사업자구분'이 다릅니다: ${[...v.sellers].map(([name, row]) => `${name}(${row}행)`).join(', ')}`);
+    } else if (v.sellers.size === 1) {
+      const [[name, row]] = [...v.sellers];
+      const id = resolveSeller(name, ctx.sellers);
+      if (id === undefined) issue(issues, sheet, row, `'사업자구분'이 사업자 관리에 없습니다: ${name}`);
+      else if (id !== g.sellerId) {
+        change.sellerId = id;
+        change.diffs.push({ field: '사업자구분', before: sellerLabel(g.sellerId, ctx.sellers), after: sellerLabel(id, ctx.sellers) });
+      }
+    }
+    if (v.paids.size > 1) {
+      issue(issues, sheet, v.firstRow, `같은 고객(${g.customer})의 줄마다 '입금'이 다릅니다: ${[...v.paids].map(([paid, row]) => `${paid ? PAID_TEXT : '빈칸'}(${row}행)`).join(', ')}`);
+    } else if (v.paids.size === 1) {
+      const [[paid]] = [...v.paids];
+      if (paid !== g.paid) {
+        change.paid = paid;
+        change.diffs.push({ field: '입금', before: g.paid ? PAID_TEXT : '미입금', after: paid ? PAID_TEXT : '미입금' });
+      }
+    }
+    if (change.diffs.length === 0) continue;
+    const rowOfCard = v.firstRow;
+    if (!ctx.cardSettingsAvailable) issue(issues, sheet, rowOfCard, '고객 단위 사업자구분·입금 테이블이 아직 없습니다(마이그레이션 0064 적용 필요)');
+    else out.cards.push(change);
+  }
   return out;
 }
 
-// 배송비 줄 하나의 변경(수량 = 박스 수, 판매가 = 배송비, 메모). 화면과 같은 규칙(editShippingCells)을 쓴다.
-// 자동 산정 줄은 값을 고쳤을 때만 저장하고(고치지 않으면 제안으로 남는다), 새 줄은 배송비 금액이 있어야 한다.
-function shippingChange(base: ShippingRow, r: RawRow, issues: Issues, sheet: string, isNewLine: boolean): ShippingChange | null {
+// 배송비 줄 하나의 변경(수량 = 박스 수, 단가 = 박스당 금액, 금액 = 배송비). 화면과 같은 규칙(editShippingCells)을 쓴다.
+// 금액 칸은 수식(수량 × 단가)이다: 적은 금액이 수식 결과면 자동, 다르면 직접 입력이고, 금액이 그대로인데 수량·단가만 바뀐 파일(수식이 다시 계산되지 않음)은 수량 × 단가로 계산한다.
+// 자동 산정 줄은 값을 고쳤을 때만 저장한다(고치지 않으면 제안으로 남는다).
+function shippingChange(base: ShippingRow, r: RawRow, issues: Issues, sheet: string): ShippingChange | null {
+  const label = `${base.customer} · ${shippingLabel(base.method)}`;
   const cells: [SheetCol, string][] = [];
   const diffs: Diff[] = [];
-  const boxes = r.cells[COL.quantity];
-  if (!isBlank(boxes)) {
-    const n = parseNumber(boxes);
+  let boxes = base.boxes;
+  const boxesCell = r.cells[COL.quantity];
+  if (!isBlank(boxesCell)) {
+    const n = parseNumber(boxesCell);
     if (n === null || !same(n, base.boxes)) {
-      cells.push(['quantity', n === null ? text(boxes) : String(n)]);
-      diffs.push({ field: '박스', before: String(base.boxes), after: text(boxes) });
+      cells.push(['quantity', n === null ? text(boxesCell) : String(n)]);
+      diffs.push({ field: '박스', before: String(base.boxes), after: text(boxesCell) });
+    }
+    if (n !== null && Number.isInteger(n) && n >= 0) boxes = n;
+  }
+  const memoCell = r.cells[COL.memo];
+  if (!isBlank(memoCell) && text(memoCell) !== base.memo) {
+    cells.push(['memo', text(memoCell)]);
+    diffs.push({ field: '메모', before: base.memo === '' ? '(비어 있음)' : base.memo, after: text(memoCell) });
+  }
+  const unitCell = r.cells[COL.unitPrice];
+  const amountCell = r.cells[COL.amount];
+  let unit: number | null = null;
+  if (!isBlank(unitCell)) {
+    unit = parseNumber(unitCell);
+    if (unit === null || !Number.isInteger(unit) || unit < 0 || unit > MAX_SHIPPING_AMOUNT) {
+      issue(issues, sheet, r.row, `'${COL.unitPrice}' 값이 올바르지 않습니다: ${text(unitCell)} (0 이상의 정수로 입력하세요)`);
+      return null;
     }
   }
-  const amount = r.cells[COL.price];
-  if (!isBlank(amount)) {
-    const n = parseNumber(amount);
-    if (n === null || isNewLine || !same(n, base.amount)) {
-      cells.push(['price', n === null ? text(amount) : String(n)]);
-      diffs.push({ field: '배송비', before: won(base.amount), after: n === null ? text(amount) : won(n) });
+  const calc = unit === null ? null : suggestAmount(unit, boxes);
+  const currentUnit = shippingUnit(base);
+  const unitChanged = unit !== null && !same(unit, currentUnit);
+  let amount: number | null | undefined; // undefined = 금액을 정할 수 없음(변경 없음)
+  if (isBlank(amountCell)) amount = calc ?? undefined;
+  else {
+    const n = parseNumber(amountCell);
+    if (n === null) {
+      cells.push(['price', text(amountCell)]); // 숫자가 아닌 글자는 그대로 넘겨 편집 규칙이 오류를 만든다
+      diffs.push({ field: '금액', before: won(base.amount), after: text(amountCell) });
+    } else {
+      const stale = calc !== null && calc !== n && same(n, base.amount) && (boxes !== base.boxes || unitChanged);
+      amount = stale ? calc : n;
     }
   }
-  const memo = r.cells[COL.memo];
-  if (!isBlank(memo) && text(memo) !== base.memo) {
-    cells.push(['memo', text(memo)]);
-    diffs.push({ field: '메모', before: base.memo || '(비어 있음)', after: text(memo) });
+  if (amount !== undefined && amount !== null && !same(amount, base.amount)) {
+    cells.push(['price', String(amount)]);
+    diffs.push({ field: '금액', before: won(base.amount), after: won(amount) });
   }
-  if (isNewLine && isBlank(amount)) {
-    issue(issues, sheet, r.row, `새 배송비 줄은 '판매가'(배송비 금액)를 적어야 합니다: ${base.customer} · ${shippingLabel(base.method)}`);
-    return null;
-  }
+  if (unitChanged) diffs.push({ field: '단가', before: currentUnit === null ? '(비어 있음)' : won(currentUnit), after: won(unit) });
   if (cells.length === 0) return null;
   const edit = editShippingCells(base, cells);
   if (edit === null) return null;
@@ -347,57 +388,162 @@ function shippingChange(base: ShippingRow, r: RawRow, issues: Issues, sheet: str
   }
   const next = edit.next;
   return {
-    label: `${base.customer} · ${shippingLabel(base.method)}`,
+    label,
     isNew: !base.saved,
     input: { cardId: next.cardId, method: next.method, boxes: next.boxes, amount: next.amount ?? 0, sellerId: next.sellerId, paid: next.paid, memo: next.memo || null },
     diffs,
   };
 }
 
-// ── 단가표 시트 ────────────────────────────────────────────────────────────
+// ── 매입 시트 ──────────────────────────────────────────────────────────────
 
-function planPrices(ctx: ImportContext, rows: RawRow[], issues: Issues): PriceChange[] {
-  const sheet = SHEET_PRICES;
-  if (!ctx.prices) {
-    issue(issues, sheet, 0, '품목 단가표 테이블이 아직 없습니다(마이그레이션 0065 적용 필요)');
-    return [];
+// 매입 시트의 칸: 머리글 → 장부 열. 순서대로 적용한다(수량·단가를 먼저 반영해야 금액이 자동인지 알 수 있다).
+const ENTRY_CELLS: { col: EntryCol; header: string; label: string }[] = [
+  { col: 'product', header: PCOL.product, label: '품목' },
+  { col: 'supplier', header: PCOL.supplier, label: '매입처' },
+  { col: 'quantity', header: PCOL.quantity, label: '수량' },
+  { col: 'unitPrice', header: PCOL.unitPrice, label: '단가' },
+  { col: 'amount', header: PCOL.amount, label: '금액' },
+  { col: 'memo', header: PCOL.memo, label: '메모' },
+];
+
+const entryValue = (e: PurchaseEntry, col: EntryCol, suppliers: ImportContext['suppliers']): string => {
+  switch (col) {
+    case 'product': return e.product;
+    case 'supplier': return suppliers.find((s) => s.id === e.supplierId)?.name ?? '';
+    case 'quantity': return String(e.quantity);
+    case 'unitPrice': return e.unitPrice === null ? '' : String(e.unitPrice);
+    case 'amount': return String(entryAmount(e) ?? '');
+    default: return e.memo;
   }
-  const products = new Set(ctx.sales.map((s) => s.product));
-  const dup = duplicateKeys(issues, sheet, rows);
-  const changes: PriceChange[] = [];
+};
+
+const entrySignature = (e: Pick<PurchaseEntry, 'product' | 'supplierId' | 'quantity' | 'unitPrice' | 'amount' | 'memo'>) =>
+  JSON.stringify([e.product, e.supplierId, e.quantity, e.unitPrice, entryAmount(e), e.memo]);
+
+function planPurchases(ctx: ImportContext, rows: RawRow[], issues: Issues, warnings: Issues): { changes: PurchaseChange[] } {
+  const out = { changes: [] as PurchaseChange[] };
+  const sheet = SHEET_PURCHASES;
+  if (rows.length === 0) return out;
+  if (!ctx.purchases) {
+    issue(issues, sheet, 0, '매입 장부 테이블이 아직 없습니다(마이그레이션 0082 적용 필요)');
+    return out;
+  }
+  const entryById = new Map(ctx.purchases.map((e) => [e.id, e]));
+  const dup = duplicateKeys(issues, sheet, rows.map((r) => ({ row: r.row, cells: { [COL.key]: r.cells[PCOL.key] } })));
+  const referenced = new Set<string>(); // 파일에 키로 나온 장부 줄
+  const newRows: { row: number; change: PurchaseChange; sig: string }[] = [];
+
+  const toInput = (e: PurchaseEntry): PurchaseEntryInput => ({ id: e.id || null, product: e.product, supplierId: e.supplierId, quantity: e.quantity, unitPrice: e.unitPrice, amount: e.amount, memo: e.memo });
+
   for (const r of rows) {
-    const product = text(r.cells[COL.key]);
-    if (product === '') {
-      issue(issues, sheet, r.row, '키(품목)가 비어 있습니다. 단가표 행은 추가할 수 없습니다(키 열을 지우지 마세요)');
+    const key = text(r.cells[PCOL.key]);
+    if (key !== '' && dup.has(key)) continue;
+    if (key !== '' && !key.startsWith(KEY_ENTRY)) {
+      issue(issues, sheet, r.row, '키를 알아볼 수 없습니다(키 열을 고치지 마세요)');
       continue;
     }
-    if (dup.has(product)) continue;
-    if (!products.has(product)) {
-      issue(issues, sheet, r.row, `오늘 정산표에 없는 품목입니다: ${product} (내보낸 뒤 주문이 바뀌었거나 다른 파일입니다)`);
-      continue;
-    }
-    const current: PriceEntry = ctx.prices.get(product) ?? { saleUnitPrice: null };
-    const next = { ...current };
-    const diffs: Diff[] = [];
-    const before = issues.length;
-    const raw = r.cells[COL.saleUnit];
-    if (!isBlank(raw)) {
-      const n = parseNumber(raw);
-      if (n === null || !Number.isInteger(n) || n < 0 || n > MAX_SHIPPING_AMOUNT) {
-        issue(issues, sheet, r.row, `'${COL.saleUnit}' 값이 올바르지 않습니다: ${text(raw)} (0 이상의 정수로 입력하세요)`);
-      } else if (n !== current.saleUnitPrice) {
-        next.saleUnitPrice = n;
-        diffs.push({ field: '판매 단가', before: won(current.saleUnitPrice), after: won(n) });
+
+    // ── 기존 줄: 수정 ──
+    if (key !== '') {
+      const entry = entryById.get(key.slice(KEY_ENTRY.length));
+      if (!entry) {
+        issue(warnings, sheet, r.row, `이미 지워졌거나 없는 매입 줄이라 건너뜁니다: ${text(r.cells[PCOL.product])}`);
+        continue;
       }
+      referenced.add(entry.id);
+      const label = `${entry.product} · ${ctx.suppliers.find((s) => s.id === entry.supplierId)?.name ?? '매입처 미지정'}`;
+      let current = entry;
+      const diffs: Diff[] = [];
+      let failed = false;
+      for (const c of ENTRY_CELLS) {
+        if (c.col === 'product') continue; // 품목은 회색(참고) 칸이라 고쳐도 반영하지 않는다
+        let raw = text(r.cells[c.header]);
+        if (c.col === 'amount') {
+          // 수식이 다시 계산되지 않은 파일: 금액이 지금 계산값 그대로이고 자동(직접 적은 금액이 없음)이면 단가·수량이 바뀌어도 자동으로 둔다.
+          const n = parseNumber(r.cells[c.header]);
+          if (entry.amount === null && n !== null && n === entryAmount(entry)) raw = String(entryAmount(current) ?? '');
+        }
+        const before = entryValue(current, c.col, ctx.suppliers);
+        const result = applyEntryCell(current, c.col, raw, ctx.suppliers);
+        if (result === null) continue;
+        if ('error' in result) {
+          issue(issues, sheet, r.row, result.error);
+          failed = true;
+          break;
+        }
+        current = result.next;
+        diffs.push({ field: c.label, before: before === '' ? '(비어 있음)' : before, after: raw === '' ? '(비어 있음)' : raw });
+      }
+      if (failed || diffs.length === 0) continue;
+      const input = toInput(current);
+      const problem = purchaseEntryError(input);
+      if (problem) {
+        issue(issues, sheet, r.row, problem);
+        continue;
+      }
+      out.changes.push({ id: entry.id, label, input, diffs });
+      continue;
     }
-    if (issues.length === before && diffs.length > 0) changes.push({ product, entry: next, diffs });
+
+    // ── 키 없는 줄: 새 매입(적은 칸이 하나라도 있을 때) ──
+    // 미리 채워 둔 품목(회색)만 있고 나머지가 비어 있으면 매입을 적지 않은 줄이다.
+    if (ENTRY_CELLS.every((c) => c.col === 'product' || isBlank(r.cells[c.header]))) continue;
+    if (isBlank(r.cells[PCOL.quantity])) {
+      issue(issues, sheet, r.row, `매입 줄은 '${PCOL.quantity}'을 적어야 합니다: ${text(r.cells[PCOL.product])}`);
+      continue;
+    }
+    let current: PurchaseEntry = { id: '', orderDate: ctx.date, product: '', supplierId: null, quantity: 1, unitPrice: null, amount: null, memo: '' };
+    const diffs: Diff[] = [];
+    let failed = false;
+    for (const c of ENTRY_CELLS) {
+      const raw = text(r.cells[c.header]);
+      if (raw === '' && c.col !== 'product') continue;
+      const result = applyEntryCell(current, c.col, raw, ctx.suppliers);
+      if (c.col === 'quantity' && result === null) {
+        diffs.push({ field: c.label, before: '(새 줄)', after: raw });
+        continue;
+      }
+      if (result === null) continue;
+      if ('error' in result) {
+        issue(issues, sheet, r.row, result.error);
+        failed = true;
+        break;
+      }
+      current = result.next;
+      diffs.push({ field: c.label, before: '(새 줄)', after: raw });
+    }
+    if (failed) continue;
+    const input = toInput(current);
+    const problem = purchaseEntryError(input);
+    if (problem) {
+      issue(issues, sheet, r.row, problem);
+      continue;
+    }
+    newRows.push({ row: r.row, change: { id: null, label: `${current.product} · ${ctx.suppliers.find((s) => s.id === current.supplierId)?.name ?? '매입처 미지정'}`, input, diffs }, sig: entrySignature(current) });
   }
-  return changes;
+
+  // 같은 값의 새 줄은 이미 장부에 있는 만큼(파일에 키로 나오지 않은 줄 중) 이미 반영된 것으로 보고 건너뛴다 — 같은 파일을 다시 가져와도 줄이 두 번 생기지 않는다.
+  const existing = new Map<string, number>();
+  for (const e of ctx.purchases) if (!referenced.has(e.id)) existing.set(entrySignature(e), (existing.get(entrySignature(e)) ?? 0) + 1);
+  let skipped = 0;
+  for (const n of newRows) {
+    const left = existing.get(n.sig) ?? 0;
+    if (left > 0) {
+      existing.set(n.sig, left - 1);
+      skipped += 1;
+      continue;
+    }
+    out.changes.push(n.change);
+  }
+  if (skipped > 0) issue(warnings, sheet, 0, `이미 장부에 같은 값의 줄이 있어 새 매입 ${skipped}줄은 다시 만들지 않습니다(같은 파일을 다시 가져온 경우입니다)`);
+  return out;
 }
 
 export function planImport(ctx: ImportContext, workbook: ParsedWorkbook): ImportPlan {
   const issues: Issues = [];
-  const plan: ImportPlan = { cards: [], sales: [], shipping: [], prices: [], errors: issues, skippedSheets: [] };
+  const warnings: Issues = [];
+  const plan: ImportPlan = { cards: [], sales: [], shipping: [], purchases: [], errors: issues, warnings, skippedSheets: [] };
   if (workbook.date === null) {
     issue(issues, '', 0, "이 화면에서 내보낸 파일이 아닙니다('정보' 시트의 정산일을 찾지 못했습니다)");
     return plan;
@@ -406,17 +552,20 @@ export function planImport(ctx: ImportContext, workbook: ParsedWorkbook): Import
     issue(issues, '', 0, `다른 날짜의 파일입니다: 파일은 ${workbook.date}, 지금 화면은 ${ctx.date}입니다. 해당 날짜 화면에서 가져오세요`);
     return plan;
   }
-  for (const [name, rows] of [[SHEET_MAIN, workbook.main], [SHEET_PRICES, workbook.prices]] as const) {
+  for (const [name, rows] of [[SHEET_MAIN, workbook.main], [SHEET_PURCHASES, workbook.purchases]] as const) {
     if (rows !== null && rows.length > MAX_SHEET_ROWS) {
       issue(issues, name, 0, `행이 너무 많습니다(${rows.length}행, 최대 ${MAX_SHEET_ROWS.toLocaleString('ko-KR')}행)`);
       return plan;
     }
   }
   if (workbook.main === null) plan.skippedSheets.push(SHEET_MAIN);
-  else Object.assign(plan, planMain(ctx, workbook.main, issues));
-  if (workbook.prices === null) plan.skippedSheets.push(SHEET_PRICES);
-  else plan.prices = planPrices(ctx, workbook.prices, issues);
+  else Object.assign(plan, planMain(ctx, workbook.main, issues, warnings));
+  if (workbook.purchases === null) plan.skippedSheets.push(SHEET_PURCHASES);
+  else {
+    const p = planPurchases(ctx, workbook.purchases, issues, warnings);
+    plan.purchases = p.changes;
+  }
   return plan;
 }
 
-export const planChangeCount = (plan: ImportPlan): number => plan.cards.length + plan.sales.length + plan.shipping.length + plan.prices.length;
+export const planChangeCount = (plan: ImportPlan): number => plan.cards.length + plan.sales.length + plan.shipping.length + plan.purchases.length;

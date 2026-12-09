@@ -46,6 +46,7 @@ export interface ShippingCard {
   customer: string; // 정산 판매내역에 보이는 고객명(차수 표시 포함)
   terminal: string; // 그날 카드의 터미널 이름
   quickAllowed: boolean; // 그 터미널에서 퀵이 되는지(false면 퀵을 제안하지 않는다)
+  quickExpected: boolean; // 퀵이 되는 터미널이고 이 고객사가 퀵을 이용하는지(true면 퀵 단가가 없어도 금액 없는 퀵 줄을 미리 만들어 둔다 — 퀵 요금은 거리마다 달라 정산 때 적는다)
   boxes: number; // 그날 박스 수(제출한 박스 수, 택배는 제출 전이어도 1)
   rates: ShippingRates; // ratesFor로 정한 이 카드의 수단별 박스당 금액
   sellerId: string | null; // 고객 카드의 사업자구분(없으면 고객사 기본값)
@@ -114,8 +115,9 @@ export function buildShippingRows(cards: ShippingCard[], stored: StoredShipping[
         continue;
       }
       const rate = card.rates[method];
-      if (rate === null || card.boxes <= 0) continue;
+      if (card.boxes <= 0) continue;
       if (method === 'quick' && !card.quickAllowed) continue;
+      if (rate === null && !(method === 'quick' && card.quickExpected)) continue;
       rows.push({
         key: shippingKey(card.cardId, method),
         cardId: card.cardId,
@@ -125,7 +127,7 @@ export function buildShippingRows(cards: ShippingCard[], stored: StoredShipping[
         method,
         boxes: card.boxes,
         rate,
-        amount: suggestAmount(rate, card.boxes),
+        amount: rate === null ? null : suggestAmount(rate, card.boxes),
         saved: false,
         sellerId: card.sellerId,
         paid: card.paid ?? false,
@@ -163,9 +165,16 @@ export function shippingTotals(rows: ShippingRow[]): ShippingTotals {
   return { rows: rows.length, total, suggested, unpaid };
 }
 
-// 박스 수가 금액을 나눠떨어질 때만 영수증 단가를 채운다(퀵·택배는 박스 수에 비례하지 않아 비워 둔다).
+// 박스 수가 금액을 나눠떨어질 때만 영수증 단가를 채운다(나눠떨어지지 않으면 비워 둔다).
 export function shippingUnitPrice(amount: number, boxes: number): number | null {
   return boxes > 0 && amount % boxes === 0 ? amount / boxes : null;
+}
+
+// 배송비 줄의 단가(원/박스): 자동 산정 줄은 터미널 기본 금액, 저장한 줄은 금액 ÷ 박스 수(나눠떨어질 때만). 정산표·엑셀의 "단가" 칸이다.
+// 배송비 = 박스 수 × 단가이고, 직접 적은 금액이 박스 수 × 단가 그대로이면 박스 수를 고칠 때 금액도 따라간다(상품 줄과 같은 규칙).
+export function shippingUnit(row: Pick<ShippingRow, 'saved' | 'rate' | 'amount' | 'boxes'>): number | null {
+  if (!row.saved) return row.rate;
+  return row.amount === null ? null : shippingUnitPrice(row.amount, row.boxes);
 }
 
 // ── 저장 입력 검증(저장 액션과 엑셀 가져오기가 같이 쓴다) ──────────────────────────────────

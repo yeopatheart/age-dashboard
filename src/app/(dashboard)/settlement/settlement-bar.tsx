@@ -19,7 +19,7 @@ const linesOf = (plan: ImportPlan): Line[] => [
   ...plan.cards.map((c) => ({ sheet: '고객', label: c.label, diffs: c.diffs })),
   ...plan.sales.map((c) => ({ sheet: '상품', label: c.label, diffs: c.diffs })),
   ...plan.shipping.map((c) => ({ sheet: '배송비', label: c.label, diffs: c.diffs })),
-  ...plan.prices.map((c) => ({ sheet: '단가표', label: c.product, diffs: c.diffs })),
+  ...plan.purchases.map((c) => ({ sheet: c.id === null ? '새 매입' : '매입', label: c.label, diffs: c.diffs })),
 ];
 
 // 정산 화면 맨 위 한 줄: [‹ 날짜 › 오늘] + 엑셀 내보내기·가져오기. 스크롤해도 위에 붙어 있다(날짜 알약 모양은 공용 컨트롤 date-nav.tsx).
@@ -75,16 +75,17 @@ export function SettlementBar({ date, today, data }: { date: string; today: stri
     if (!preview) return;
     setBusy('apply');
     setError(null);
-    const result = await applySettlementImport(date, preview.workbook).catch(() => ({ error: '저장하지 못했습니다. 권한이나 연결을 확인한 뒤 다시 시도해주세요.', applied: { cards: 0, sales: 0, shipping: 0, prices: 0 } }));
+    const result = await applySettlementImport(date, preview.workbook).catch(() => ({ error: '저장하지 못했습니다. 권한이나 연결을 확인한 뒤 다시 시도해주세요.', applied: { cards: 0, sales: 0, shipping: 0, purchases: 0 } }));
     setBusy(null);
-    const { cards, sales, shipping, prices } = result.applied;
+    const { cards, sales, shipping, purchases } = result.applied;
+    const count = cards + sales + shipping + purchases;
     if (result.error) {
       setError(result.error);
-      if (cards + sales + shipping + prices > 0) setPreview(null); // 일부 저장됨: 다시 가져와 남은 것만 저장하게 한다
+      if (count > 0) setPreview(null); // 일부 저장됨: 다시 가져와 남은 것만 저장하게 한다
       return;
     }
     setPreview(null);
-    setNotice(cards + sales + shipping + prices === 0 ? '변경할 내용이 없었습니다.' : `저장했습니다: 고객 ${cards}곳 · 상품 줄 ${sales}건 · 배송비 ${shipping}건 · 단가표 ${prices}건`);
+    setNotice(count === 0 ? '변경할 내용이 없었습니다.' : `저장했습니다: 고객 ${cards}곳 · 상품 줄 ${sales}건 · 배송비 ${shipping}건 · 매입 ${purchases}건`);
     // 화면에 남아 있던 입력 중 값이 새 값을 가리지 않게 구역들을 새로 그린다(key가 바뀐다).
     router.replace(`${settlementUrl(date)}&v=${Date.now()}`);
   };
@@ -129,7 +130,7 @@ export function SettlementBar({ date, today, data }: { date: string; today: stri
           <div className="ak-bulk-head" style={{ flexWrap: 'wrap' }}>
             <strong>{preview.fileName}</strong>
             <span>
-              고객 {preview.plan.cards.length}곳 · 상품 줄 {preview.plan.sales.length}건 · 배송비 {preview.plan.shipping.length}건 · 단가표 {preview.plan.prices.length}건 변경
+              고객 {preview.plan.cards.length}곳 · 상품 줄 {preview.plan.sales.length}건 · 배송비 {preview.plan.shipping.length}건 · 매입 {preview.plan.purchases.length}건 변경
               {preview.plan.skippedSheets.length > 0 && <span className="ak-sub"> (파일에 없는 시트: {preview.plan.skippedSheets.join(', ')})</span>}
             </span>
             <span className="ak-spacer" />
@@ -149,7 +150,18 @@ export function SettlementBar({ date, today, data }: { date: string; today: stri
               </ul>
             </div>
           )}
-          {changes === 0 && issues.length === 0 && <p className="ak-sub" style={{ margin: 0 }}>바뀐 내용이 없습니다. 노란 칸을 고친 파일을 올려주세요.</p>}
+          {preview.plan.warnings.length > 0 && (
+            <div style={{ width: '100%' }}>
+              <p className="ak-sub" style={{ margin: 0 }}>건너뛴 줄 {preview.plan.warnings.length}건(적용을 막지 않습니다)</p>
+              <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.2rem', fontSize: 'var(--fs-sm)' }}>
+                {preview.plan.warnings.slice(0, MAX_ISSUES).map((i, n) => (
+                  <li key={n}>{i.sheet ? `${i.sheet} 시트${i.row ? ` ${i.row}행` : ''}: ` : ''}{i.message}</li>
+                ))}
+                {preview.plan.warnings.length > MAX_ISSUES && <li>…외 {preview.plan.warnings.length - MAX_ISSUES}건</li>}
+              </ul>
+            </div>
+          )}
+          {changes === 0 && <p className="ak-sub" style={{ margin: 0 }}>바뀐 내용이 없습니다. 노란 칸을 고친 파일을 올려주세요.</p>}
           {lines.length > 0 && (
             <ul style={{ margin: 0, paddingLeft: '1.2rem', width: '100%', maxHeight: '20rem', overflowY: 'auto', fontSize: 'var(--fs-sm)' }}>
               {lines.slice(0, MAX_LINES).map((l, n) => (

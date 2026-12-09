@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildShippingRows, parseShippingMethod, ratesFor, shippingInputError, shippingTotals, shippingUnitPrice, suggestAmount, type ShippingCard, type StoredShipping } from './settlement/shipping.ts';
+import { buildShippingRows, parseShippingMethod, ratesFor, shippingInputError, shippingTotals, shippingUnit, shippingUnitPrice, suggestAmount, type ShippingCard, type StoredShipping } from './settlement/shipping.ts';
 import { attachShippingLines, buildSnapshot, groupForReceipts, shippingReceiptRow, type ReceiptSeller, type ReceiptSourceRow } from './settlement/receipt.ts';
 
 const CARD_A = '11111111-1111-4111-8111-111111111111';
@@ -13,6 +13,7 @@ const card = (over: Partial<ShippingCard> = {}): ShippingCard => ({
   customer: '가고객',
   terminal: '동서울',
   quickAllowed: true,
+  quickExpected: false,
   boxes: 3,
   rates: { bus: 10000, quick: 5000, parcel: null },
   sellerId: SELLER,
@@ -162,4 +163,21 @@ test('ratesFor: 택배 터미널은 택배만 제안한다', () => {
 
 test('ratesFor: 금액이 비어 있으면 그 수단은 제안하지 않는다', () => {
   assert.deepEqual(ratesFor({ ...terminal, bus: null, quick: null }, true), { bus: null, quick: null, parcel: null });
+});
+
+test('buildShippingRows: 퀵을 쓰는 고객사는 퀵 단가가 없어도 금액 없는 퀵 줄을 미리 만든다(퀵 불가 터미널이면 만들지 않는다)', () => {
+  const quick = (over: Partial<ShippingCard> = {}) => buildShippingRows([card({ quickExpected: true, rates: { bus: 10000, quick: null, parcel: null }, ...over })], []).find((r) => r.method === 'quick');
+  const row = quick();
+  assert.ok(row);
+  assert.deepEqual([row.amount, row.rate, row.saved, row.boxes], [null, null, false, 3]);
+  assert.equal(quick({ quickAllowed: false }), undefined);
+  assert.equal(quick({ quickExpected: false }), undefined);
+  assert.equal(quick({ boxes: 0 }), undefined);
+});
+
+test('shippingUnit: 자동 줄은 터미널 단가, 저장한 줄은 금액 ÷ 박스(나눠떨어질 때만)', () => {
+  assert.equal(shippingUnit({ saved: false, rate: 10000, amount: 30000, boxes: 3 }), 10000);
+  assert.equal(shippingUnit({ saved: true, rate: 10000, amount: 24000, boxes: 3 }), 8000);
+  assert.equal(shippingUnit({ saved: true, rate: 10000, amount: 25000, boxes: 3 }), null);
+  assert.equal(shippingUnit({ saved: false, rate: null, amount: null, boxes: 2 }), null);
 });

@@ -3,13 +3,13 @@
 import type { SalesRow } from './sales.ts'; // 상대 경로+.ts: 단위 테스트(node --test)가 @ 별칭을 못 푼다
 import { MAX_PRODUCT_LEN, MAX_QUANTITY, MAX_UNIT_LEN, type SalesLineFields } from './sales-edit.ts';
 import { amountOf, isAutoAmount, resolveLine, priceKey, type PriceEntry } from './pricing.ts';
-import { MAX_BOXES, suggestAmount, type ShippingRow } from './shipping.ts';
+import { MAX_BOXES, shippingUnit, suggestAmount, type ShippingRow } from './shipping.ts';
 import { parseWon, wonInputError } from '../money.ts';
 
-// 표의 열(왼쪽부터). 배송비 줄은 수량(박스 수)·판매가(배송비)·메모 칸만 있다. 수익 칸은 계산값이라 입력 열에 없다.
+// 표의 열(왼쪽부터). 배송비 줄은 수량(박스 수)·단가(박스당)·판매가(배송비)·메모 칸만 있다. 수익 칸은 계산값이라 입력 열에 없다.
 export const SHEET_COLS = ['product', 'quantity', 'unit', 'unitPrice', 'price', 'memo'] as const;
 export type SheetCol = (typeof SHEET_COLS)[number];
-export const SHIPPING_COLS: readonly SheetCol[] = ['quantity', 'price', 'memo'];
+export const SHIPPING_COLS: readonly SheetCol[] = ['quantity', 'unitPrice', 'price', 'memo'];
 
 // 그날 고객 카드 하나의 묶음: 상품 줄 + 배송비 줄. 사업자구분·입금은 카드 단위 값이다.
 export interface SheetGroup {
@@ -134,16 +134,30 @@ export function editLine(row: SalesRow, col: SheetCol, text: string): LineEdit |
 }
 
 // 배송비 줄의 한 칸에 적은 글자를 반영한 줄(저장할 전체 값). 바뀐 것이 없으면 null, 잘못된 값이면 { error }. 배송비 줄에 없는 칸은 null.
-//  - 수량 칸 = 박스 수. 아직 저장하지 않은 자동 산정 줄이면 박스 수에 맞춰 금액도 다시 계산한다.
+//  - 수량 칸 = 박스 수. 금액이 "박스 수 × 단가" 그대로(자동 산정 줄 포함)이면 박스 수에 맞춰 금액도 다시 계산한다. 직접 적은 다른 금액은 그대로 둔다.
+//  - 단가 칸 = 박스당 금액. 적으면 금액 = 박스 수 × 단가로 저장한다. 비우면 변경 없음(금액을 지우려면 판매가 칸을 비운다).
 //  - 판매가 칸 = 배송비 금액. 비우면 0원(그날 뺀 것과 같다).
 export function editShipping(row: ShippingRow, col: SheetCol, text: string): { next: ShippingRow } | CellError | null {
-  const t = (col === 'price' ? text.replace(/₩/g, '') : text).trim();
+  const t = (col === 'price' || col === 'unitPrice' ? text.replace(/₩/g, '') : text).trim();
   if (col === 'quantity') {
     if (t === '') return null;
     const boxes = /^\d+$/.test(t.replace(/,/g, '')) ? Number(t.replace(/,/g, '')) : NaN;
     if (!Number.isInteger(boxes) || boxes > MAX_BOXES) return { error: `박스 수가 올바르지 않습니다: ${t} (0~${MAX_BOXES.toLocaleString('ko-KR')} 사이 정수)` };
     if (boxes === row.boxes) return null;
-    return { next: { ...row, boxes, amount: !row.saved && row.rate !== null ? suggestAmount(row.rate, boxes) : row.amount, saved: true } };
+    const unit = shippingUnit(row);
+    const follows = row.amount !== null && unit !== null && row.amount === suggestAmount(unit, row.boxes); // 금액이 박스 수 × 단가 그대로
+    const amount = follows && unit !== null ? suggestAmount(unit, boxes) : row.amount;
+    return { next: { ...row, boxes, amount, saved: row.saved || amount !== null } }; // 금액 없는 자동 줄(퀵)은 단가를 적을 때까지 저장하지 않는다
+  }
+  if (col === 'unitPrice') {
+    if (t === '') return null;
+    const problem = wonInputError(t);
+    if (problem) return { error: `단가: ${problem}` };
+    const unit = parseWon(t);
+    if (unit === null) return null;
+    const amount = suggestAmount(unit, row.boxes);
+    if (amount === row.amount && row.saved) return null;
+    return { next: { ...row, amount, saved: true } };
   }
   if (col === 'price') {
     const problem = wonInputError(t);
@@ -155,6 +169,7 @@ export function editShipping(row: ShippingRow, col: SheetCol, text: string): { n
   if (col === 'memo') {
     if (t.length > 500) return { error: '메모는 500자 이하로 입력해주세요.' };
     if (t === row.memo) return null;
+    if (!row.saved && row.amount === null) return { error: '금액(또는 단가)을 먼저 입력해주세요. 금액이 없는 퀵 줄에는 메모만 저장할 수 없습니다.' };
     return { next: { ...row, memo: t, saved: true } };
   }
   return null;

@@ -4,7 +4,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/types/database';
 import { parseShippingMethod, type ShippingInput } from './shipping';
-import type { CardChange, PriceChange, SalesChange } from './excel-import';
+import type { CardChange, PurchaseChange, SalesChange } from './excel-import';
 
 type Client = SupabaseClient<Database>;
 const CHUNK = 500;
@@ -78,11 +78,22 @@ export async function upsertCardChanges(supabase: Client, changes: CardChange[])
   return { error: null };
 }
 
-// 날짜별 품목 단가표(행 전체 값을 보낸다).
-export async function upsertPriceChanges(supabase: Client, orderDate: string, changes: PriceChange[]): Promise<Result> {
-  for (let i = 0; i < changes.length; i += CHUNK) {
-    const rows = changes.slice(i, i + CHUNK).map((c) => ({ order_date: orderDate, product_name: c.product, sale_unit_price: c.entry.saleUnitPrice }));
-    const { error } = await supabase.from('settlement_prices').upsert(rows, { onConflict: 'order_date,product_name' });
+// 매입 장부: 바뀐 줄은 행 전체 값으로 upsert(id 기준), 새 줄은 insert한다. 날짜는 바꾸지 않는다(그 줄이 속한 날짜의 장부다).
+export async function writePurchaseChanges(supabase: Client, orderDate: string, changes: PurchaseChange[]): Promise<Result> {
+  const toRow = (c: PurchaseChange) => {
+    const f = c.input;
+    const memo = f.memo.trim();
+    return { order_date: orderDate, product_name: f.product.trim(), supplier_id: f.supplierId, quantity: f.quantity, unit_price: f.unitPrice, amount: f.amount, memo: memo === '' ? null : memo };
+  };
+  const edited = changes.filter((c) => c.id !== null);
+  const added = changes.filter((c) => c.id === null);
+  for (let i = 0; i < edited.length; i += CHUNK) {
+    const rows = edited.slice(i, i + CHUNK).map((c) => ({ id: c.id as string, ...toRow(c) }));
+    const { error } = await supabase.from('settlement_purchase_entries').upsert(rows, { onConflict: 'id' });
+    if (error) return { error: error.code === '23503' ? FK_MESSAGE : error.message };
+  }
+  for (let i = 0; i < added.length; i += CHUNK) {
+    const { error } = await supabase.from('settlement_purchase_entries').insert(added.slice(i, i + CHUNK).map(toRow));
     if (error) return { error: error.code === '23503' ? FK_MESSAGE : error.message };
   }
   return { error: null };
