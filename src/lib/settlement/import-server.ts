@@ -4,13 +4,15 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/types/database';
 import { fetchAll } from '@/lib/supabase/fetch-all';
 import { valueOrMissing } from '@/lib/supabase/missing-table';
-import { loadSalesAndCards, loadShippingRows } from './server';
+import { loadPurchaseEntries, loadSalesAndCards, loadShippingRows } from './server';
 import type { ImportContext } from './excel-import';
 
 export async function loadImportContext(supabase: SupabaseClient<Database>, date: string): Promise<ImportContext> {
-  const [{ rows: sales, doneCards, cardSettingsAvailable, pricesAvailable, prices }, sellers] = await Promise.all([
+  const [{ rows: sales, doneCards, cardSettingsAvailable }, sellers, suppliers, purchases] = await Promise.all([
     loadSalesAndCards(supabase, date, date),
     fetchAll((a, b) => supabase.from('seller_businesses').select('id, name').order('name').order('id').range(a, b), '사업자 조회 실패: '),
+    fetchAll((a, b) => supabase.from('suppliers').select('id, name').order('name').order('id').range(a, b), '매입처 조회 실패: '),
+    loadPurchaseEntries(supabase, date, date),
   ]);
   const shipping = await valueOrMissing(loadShippingRows(supabase, doneCards, sales));
   return {
@@ -18,7 +20,8 @@ export async function loadImportContext(supabase: SupabaseClient<Database>, date
     sales,
     shipping: shipping.value,
     sellers,
-    prices: pricesAvailable ? new Map(prices.map((p) => [p.product, { saleUnitPrice: p.saleUnitPrice }])) : null,
+    suppliers,
+    purchases,
     cardSettingsAvailable,
   };
 }

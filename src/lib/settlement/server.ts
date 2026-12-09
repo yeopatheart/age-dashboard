@@ -205,6 +205,7 @@ export async function loadShippingRows(supabase: Client, doneCards: DoneCard[], 
       customer: c.name,
       terminal: c.terminal,
       quickAllowed: terminal?.quick_allowed ?? true,
+      quickExpected: !!terminal && !terminal.is_parcel && terminal.quick_allowed && (business?.uses_quick ?? false),
       boxes: c.boxes,
       // 터미널이 없는('미지정') 카드는 제안할 금액이 없다.
       rates: terminal

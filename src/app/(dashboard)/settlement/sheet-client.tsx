@@ -6,7 +6,7 @@ import { SearchInput } from '@/components/admin/admin-kit';
 import { formatWon } from '@/lib/money';
 import type { IssuedReceiptKey } from '@/lib/settlement/receipt';
 import type { SalesRow } from '@/lib/settlement/sales';
-import { SHIPPING_METHODS, shippingKey, shippingLabel, shippingTotals, type ShippingInput, type ShippingMethod, type ShippingRow } from '@/lib/settlement/shipping';
+import { SHIPPING_METHODS, shippingKey, shippingLabel, shippingTotals, shippingUnit, type ShippingInput, type ShippingMethod, type ShippingRow } from '@/lib/settlement/shipping';
 import { SHEET_COLS, SHIPPING_COLS, buildGroups, editLineCells, editShippingCells, groupTotals, isMultiCell, parseClipboard, withEffective, type SheetCol, type SheetGroup } from '@/lib/settlement/sheet';
 import { priceKey, type PriceEntry } from '@/lib/settlement/pricing';
 import type { PurchaseEntry } from '@/lib/settlement/purchases';
@@ -116,7 +116,7 @@ const GroupRows = memo(
               </td>
               <td><Cell r={r} c="quantity" numeric value={String(s.boxes)} label={`${name} 박스 수`} disabled={!canEdit} onCommit={(text) => actions.commitCell(target, 'quantity', text)} /></td>
               <td><span className="ak-sub">박스</span></td>
-              <td className="ak-right"><span className="ak-sub">{s.rate !== null ? formatWon(s.rate) : ''}</span></td>
+              <td><Cell r={r} c="unitPrice" numeric value={formatWon(shippingUnit(s))} label={`${name} 단가`} disabled={!canEdit} muted={!s.saved} onCommit={(text) => actions.commitCell(target, 'unitPrice', text)} /></td>
               <td><Cell r={r} c="price" numeric value={formatWon(s.amount)} label={`${name} 배송비`} disabled={!canEdit} muted={!s.saved || excluded} onCommit={(text) => actions.commitCell(target, 'price', text)} /></td>
               <td><Cell r={r} c="memo" value={s.memo} label={`${name} 메모`} disabled={!canEdit} onCommit={(text) => actions.commitCell(target, 'memo', text)} /></td>
               <td className="ak-fit">

@@ -8,7 +8,6 @@ import { MigrationNotice } from '@/components/migration-notice';
 import { todayKST } from '@/lib/order-date';
 import { parseSettlementDate } from '@/lib/settlement/url';
 import { loadPurchaseEntries, loadSalesAndCards, loadShippingRows, loadSupplierDirectory, loadSupplierPayments } from '@/lib/settlement/server';
-import { entryAmount } from '@/lib/settlement/purchases';
 import { loadReceipts } from '@/lib/settlement/receipt-server';
 import { SettlementBar } from './settlement-bar';
 import { SettlementSection } from './settlement-section';
@@ -81,13 +80,8 @@ export default async function SettlementPage({ searchParams }: { searchParams: P
           sales: sales.rows,
           shipping: shipping.value?.rows ?? null,
           sellers: sellers.rows,
-          prices: salesAndCards.value?.prices ?? [],
-          shippingCustomers: (shipping.value?.cards ?? []).map((c) => c.customer),
-          purchases:
-            entries === null
-              ? null
-              : entries.map((e) => ({ product: e.product, supplier: (directory.value?.suppliers ?? []).find((s) => s.id === e.supplierId)?.name ?? '', quantity: e.quantity, unitPrice: e.unitPrice, amount: entryAmount(e), memo: e.memo })),
-          pricesAvailable: salesAndCards.value?.pricesAvailable === true,
+          suppliers: directory.value?.suppliers ?? [],
+          purchases: entries,
         }}
       />
       <div className="ak-split">

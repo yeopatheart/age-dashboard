@@ -1,41 +1,34 @@
-// 정산 하루치 엑셀을 만들고 읽는다(브라우저 전용 — exceljs는 크므로 필요할 때만 불러온다). 시트는 정산표(화면과 같은 모양: 고객 줄 · 상품 줄 · 배송비 줄)와 단가표 두 개다.
-// 내보낸 파일의 노란 칸을 고쳐서 다시 가져오면 일괄 수정된다. 변경 규칙과 검증은 src/lib/settlement/excel-import.ts가 한다.
+// 정산 하루치 엑셀을 만들고 읽는다(브라우저 전용 — exceljs는 크므로 필요할 때만 불러온다). 시트는 둘이다:
+//  · 정산: 판매 + 배송비 + 고객을 한 줄씩 펼친 평면 표(한 줄 = 상품 한 줄 또는 배송비 한 줄). 필터를 걸기 쉽게 고객·구분이 모든 줄에 반복된다.
+//  · 매입: 그날의 매입 장부(한 줄 = 한 번의 매입). 새 줄·수정·삭제를 가져올 수 있다.
+// 내보낸 파일의 노란 칸을 고쳐서 다시 가져오면 일괄 수정된다. 변경 규칙과 검증은 src/lib/settlement/excel-import.ts가 한다. 결정: docs/decisions/2026-12-10-settlement-excel-v2.md.
 import type { CellValue, Worksheet } from 'exceljs';
 import type { SalesRow } from '../settlement/sales.ts'; // 상대 경로+.ts: 단위 테스트(node --test)가 @ 별칭을 못 푼다
-import type { PriceEntry } from '../settlement/pricing.ts';
-import { SHIPPING_METHODS, shippingLabel, type ShippingRow } from '../settlement/shipping.ts';
+import { amountOf } from '../settlement/pricing.ts';
+import { shippingLabel, shippingUnit, suggestAmount, type ShippingRow } from '../settlement/shipping.ts';
 import { buildGroups } from '../settlement/sheet.ts';
-import { COL, KEY_CARD, KEY_ITEM, KEY_SHIP, KIND_CUSTOMER, KIND_LINE, KIND_SHIPPING, MAIN_HEADERS, PRICE_HEADERS, SHEET_INFO, SHEET_LISTS, SHEET_MAIN, SHEET_PRICES, SHEET_PURCHASES, type Cell, type ParsedWorkbook, type RawRow } from '../settlement/excel-import.ts';
-
-// 내보내는 매입 장부 줄(읽기 전용 시트). 매입처는 이름, 금액은 실제로 쓰는 값(직접 적은 금액 ?? 단가 × 수량)이다.
-export interface ExportPurchase {
-  product: string;
-  supplier: string;
-  quantity: number;
-  unitPrice: number | null;
-  amount: number | null;
-  memo: string;
-}
+import { entryAmount, type PurchaseEntry } from '../settlement/purchases.ts';
+import { COL, KEY_ENTRY, KEY_ITEM, KEY_SHIP, KIND_LINE, KIND_SHIPPING, MAIN_HEADERS, MAIN_HEADER_ROW, PAID_TEXT, PCOL, PURCHASE_HEADERS, PURCHASE_HEADER_ROW, SHEET_INFO, SHEET_MAIN, SHEET_PURCHASES, type Cell, type ParsedWorkbook, type RawRow } from '../settlement/excel-import.ts';
 
 export interface DayWorkbookInput {
   date: string;
   sales: SalesRow[]; // 실제로 쓰는 값(단가표를 따르는 값 포함)
   shipping: ShippingRow[] | null; // null = 배송비 테이블 없음(마이그레이션 전)
   sellers: { id: string; name: string }[];
-  prices: (PriceEntry & { product: string })[]; // 오늘의 단가표(저장된 값). null이던 품목도 정산표에 나온 품목이면 행이 만들어진다
-  shippingCustomers: string[]; // 새 배송비 줄을 넣을 수 있는(출고 완료) 고객명
-  purchases: ExportPurchase[] | null; // 오늘의 매입 장부. null = 장부 테이블 없음(0082 전)
-  pricesAvailable: boolean; // 품목 단가표(0065)가 있는지(없으면 단가표 시트를 뺀다)
+  suppliers: { id: string; name: string }[];
+  purchases: PurchaseEntry[] | null; // 오늘의 매입 장부. null = 장부 테이블 없음(0082 전)
 }
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const BLANK_SHIPPING_ROWS = 10; // 정산표 맨 아래에 새 배송비 줄을 적을 빈 줄 수
+const BLANK_PURCHASE_ROWS = 10; // 매입 시트 맨 아래에 새 매입을 적을 빈 줄 수(같은 품목을 여러 매입처에서 살 때 줄을 늘린다)
+const LIST_LIMIT = 250; // 엑셀 선택 목록(인라인)의 글자 수 한계는 255자
 
 const thin = { style: 'thin' as const, color: { argb: 'FFA6A6A6' } };
 const border = { top: thin, left: thin, bottom: thin, right: thin };
 const EDIT_FILL = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFFF8D6' } }; // 고칠 수 있는 칸
 const READ_FILL = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFF1F1F1' } }; // 참고용(고쳐도 반영되지 않음)
 const HEAD_FILL = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FF9DC3E6' } };
+const WON = '#,##0';
 
 interface ColumnSpec {
   header: string;
@@ -45,135 +38,164 @@ interface ColumnSpec {
   hidden?: boolean;
 }
 
-// 머리글 줄·열 너비·칸 색을 입히고 데이터 행을 넣는다. 반환: 첫 데이터 행 번호(2).
-function fillSheet(sheet: Worksheet, specs: ColumnSpec[], rows: (Cell | boolean)[][], extraBlankRows = 0) {
-  sheet.columns = specs.map((s) => ({ header: s.header, width: s.width, hidden: s.hidden }));
-  sheet.views = [{ state: 'frozen', ySplit: 1 }];
-  const head = sheet.getRow(1);
+type Value = CellValue | boolean;
+
+// 머리글 줄·열 너비·칸 색을 입히고 데이터 행을 넣는다(머리글 아래 첫 행 = headerRow + 1). 맨 끝에 빈 줄을 덧붙일 수 있다.
+function fillSheet(sheet: Worksheet, specs: ColumnSpec[], headerRow: number, rows: Value[][], blankRows = 0) {
+  specs.forEach((s, c) => {
+    const column = sheet.getColumn(c + 1);
+    column.width = s.width;
+    column.hidden = s.hidden === true;
+  });
+  const head = sheet.getRow(headerRow);
   head.height = 20;
-  head.eachCell((cell) => {
+  specs.forEach((s, c) => {
+    const cell = head.getCell(c + 1);
+    cell.value = s.header;
     cell.font = { bold: true, size: 11 };
     cell.fill = HEAD_FILL;
     cell.alignment = { horizontal: 'center', vertical: 'middle' };
     cell.border = border;
   });
-  const total = rows.length + extraBlankRows;
+  sheet.views = [{ state: 'frozen', ySplit: headerRow }];
+  const total = rows.length + blankRows;
   for (let i = 0; i < total; i++) {
-    const row = sheet.addRow(i < rows.length ? rows[i] : specs.map(() => null));
+    const row = sheet.getRow(headerRow + 1 + i);
     specs.forEach((s, c) => {
       const cell = row.getCell(c + 1);
+      cell.value = i < rows.length ? rows[i][c] : null;
       cell.border = border;
       cell.alignment = { vertical: 'middle' };
       cell.fill = s.edit ? EDIT_FILL : READ_FILL;
       if (s.numFmt) cell.numFmt = s.numFmt;
     });
   }
-  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: specs.length } };
+  sheet.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: headerRow, column: specs.length } };
 }
 
-const listFormula = (col: string, count: number) => `'${SHEET_LISTS}'!$${col}$2:$${col}$${Math.max(2, count + 1)}`;
+const letter = (headers: string[], name: string): string => String.fromCharCode(65 + headers.indexOf(name)); // 열은 26개 미만
 
-const WON = '#,##0';
+// 금액 칸: 수량 × 단가 수식. 금액을 직접 덮어쓰면 그 값이 우선한다(가져올 때 수식 결과와 같으면 자동, 다르면 직접 입력으로 읽는다).
+const amountFormula = (qty: string, unit: string, r: number) => `IF(AND(ISNUMBER(${qty}${r}),ISNUMBER(${unit}${r})),ROUND(${qty}${r}*${unit}${r},0),"")`;
+const formulaCell = (qty: string, unit: string, r: number, result: number | null): Value => ({ formula: amountFormula(qty, unit, r), result: result ?? '' });
+
+// 선택 목록(인라인). 글자 수 한계를 넘거나 쉼표가 들어간 이름이 있으면 목록을 걸지 않는다(가져올 때 이름을 다시 확인한다).
+function inlineList(values: string[]): string | null {
+  if (values.some((v) => v.includes(',') || v.includes('"'))) return null;
+  const joined = values.join(',');
+  return joined.length > 0 && joined.length <= LIST_LIMIT ? `"${joined}"` : null;
+}
 
 export async function buildSettlementDayWorkbook(input: DayWorkbookInput): Promise<Blob> {
   const ExcelJS = (await import('exceljs')).default;
   const workbook = new ExcelJS.Workbook();
   const sellerLabel = (id: string | null) => (id === null ? '미지정' : (input.sellers.find((s) => s.id === id)?.name ?? '미지정'));
+  const sellerList = inlineList(['미지정', ...input.sellers.map((s) => s.name)]);
 
-  // 선택 목록(숨김 시트): A 사업자구분(미지정 포함) / B 배송비 수단 / C 새 배송비 줄을 넣을 고객명 / D 구분
-  const lists = workbook.addWorksheet(SHEET_LISTS, { state: 'hidden' });
-  const sellerNames = ['미지정', ...input.sellers.map((s) => s.name)];
-  const methods = SHIPPING_METHODS.map((m) => m.label);
-  const customers = [...new Set(input.shippingCustomers)].sort((a, b) => a.localeCompare(b, 'ko'));
-  const columns = [sellerNames, methods, customers, [KIND_SHIPPING]];
-  ['사업자구분', '수단', '고객명', '구분'].forEach((h, c) => {
-    lists.getCell(1, c + 1).value = h;
-    columns[c].forEach((v, r) => (lists.getCell(r + 2, c + 1).value = v));
-  });
-
-  // 정산표: 화면과 같은 순서(고객 줄 → 그 고객의 상품 줄 → 배송비 줄)
+  // ── 정산 시트 ──
   const groups = buildGroups(input.sales, input.shipping ?? []);
-  const rows: (Cell | boolean)[][] = [];
-  const kinds: ('customer' | 'line' | 'ship')[] = [];
-  const prices = input.pricesAvailable;
+  const rows: Value[][] = [];
+  const shipRows = new Set<number>(); // rows 안의 배송비 줄 위치(단위 칸을 회색으로 둔다)
+  const H = MAIN_HEADERS;
+  const [cQty, cUnit, cPrice] = [letter(H, COL.quantity), letter(H, COL.unitPrice), letter(H, COL.amount)];
+  const first = MAIN_HEADER_ROW + 1;
+  let sum = 0;
   for (const g of groups) {
-    rows.push([`${KEY_CARD}${g.cardId}`, KIND_CUSTOMER, g.customer, null, null, null, null, null, null, sellerLabel(g.sellerId), g.paid ? 'Y' : 'N']);
-    kinds.push('customer');
+    const customerCells = [sellerLabel(g.sellerId), g.paid ? PAID_TEXT : null];
     for (const l of g.lines) {
-      rows.push([`${KEY_ITEM}${l.itemId}`, KIND_LINE, g.customer, l.product, l.quantity, l.unit, l.unitPrice, l.price, l.memo || null, null, null]);
-      kinds.push('line');
+      const r = first + rows.length;
+      const auto = (l.unitPrice !== null && l.price === amountOf(l.unitPrice, l.quantity)) || (l.unitPrice === null && l.price === null);
+      sum += l.price ?? 0;
+      rows.push([`${KEY_ITEM}${l.itemId}`, g.terminal, g.customer, KIND_LINE, l.product, `${l.original.quantity}${l.original.unit}`, l.quantity, l.unit, l.unitPrice, auto ? formulaCell(cQty, cUnit, r, l.price) : l.price, ...customerCells, l.memo || null]);
     }
     for (const s of g.shipping) {
-      rows.push([`${KEY_SHIP}${s.key}`, KIND_SHIPPING, g.customer, shippingLabel(s.method), s.boxes, '박스', null, s.amount, s.memo || null, null, null]);
-      kinds.push('ship');
+      const r = first + rows.length;
+      const unit = shippingUnit(s);
+      const auto = s.amount === null || (unit !== null && s.amount === suggestAmount(unit, s.boxes));
+      sum += s.amount ?? 0;
+      shipRows.add(rows.length);
+      rows.push([`${KEY_SHIP}${s.key}`, g.terminal, g.customer, KIND_SHIPPING, shippingLabel(s.method), null, s.boxes, '박스', unit, auto ? formulaCell(cQty, cUnit, r, s.amount) : s.amount, ...customerCells, s.memo || null]);
     }
   }
+  const last = Math.max(first, first + rows.length - 1);
   const main = workbook.addWorksheet(SHEET_MAIN);
   const mainSpecs: ColumnSpec[] = [
     { header: COL.key, width: 14, hidden: true },
-    { header: COL.kind, width: 8 },
+    { header: COL.terminal, width: 12 },
     { header: COL.customer, width: 22 },
+    { header: COL.kind, width: 8 },
     { header: COL.product, width: 18 },
-    { header: COL.quantity, width: 9, numFmt: '#,##0.##' },
-    { header: COL.unit, width: 7 },
-    { header: COL.unitPrice, width: 11, numFmt: WON },
-    { header: COL.price, width: 13, numFmt: WON },
-    { header: COL.memo, width: 24 },
-    { header: COL.seller, width: 13 },
-    { header: COL.paid, width: 7 },
+    { header: COL.order, width: 10 },
+    { header: COL.quantity, width: 9, edit: true, numFmt: '#,##0.##' },
+    { header: COL.unit, width: 7, edit: true },
+    { header: COL.unitPrice, width: 11, edit: true, numFmt: WON },
+    { header: COL.amount, width: 13, edit: true, numFmt: WON },
+    { header: COL.seller, width: 13, edit: true },
+    { header: COL.paid, width: 7, edit: true },
+    { header: COL.memo, width: 24, edit: true },
   ];
-  fillSheet(main, mainSpecs, rows, BLANK_SHIPPING_ROWS);
-  // 줄 종류에 따라 고칠 수 있는 칸(노란색)이 다르다: 고객 줄 = 사업자구분·입금 / 상품 줄 = 품목~메모 / 배송비 줄 = 박스(수량)·배송비(판매가)·메모
-  const col = (name: string) => MAIN_HEADERS.indexOf(name) + 1;
-  const editable = { customer: [COL.seller, COL.paid], line: [COL.product, COL.quantity, COL.unit, COL.unitPrice, COL.price, COL.memo], ship: [COL.quantity, COL.price, COL.memo] };
-  kinds.forEach((kind, i) => {
-    const r = i + 2;
-    for (const name of editable[kind]) main.getCell(r, col(name)).fill = EDIT_FILL;
-    if (kind === 'customer') {
-      main.getRow(r).font = { bold: true };
-      main.getCell(r, col(COL.seller)).dataValidation = { type: 'list', allowBlank: true, formulae: [listFormula('A', sellerNames.length)], showErrorMessage: true, errorTitle: '목록에서 고르세요', error: '사업자 관리에 있는 사업자구분만 가져올 수 있습니다.' };
-      main.getCell(r, col(COL.paid)).dataValidation = { type: 'list', allowBlank: true, formulae: ['"Y,N"'] };
-    }
-  });
-  // 맨 아래 빈 줄: 새 배송비 줄(구분 = 배송비, 고객명, 품목 = 수단, 판매가 = 배송비 금액)
-  for (let i = 0; i < BLANK_SHIPPING_ROWS; i++) {
-    const r = kinds.length + 2 + i;
-    for (const name of [COL.kind, COL.customer, COL.product, COL.quantity, COL.price, COL.memo]) main.getCell(r, col(name)).fill = EDIT_FILL;
-    main.getCell(r, col(COL.kind)).dataValidation = { type: 'list', allowBlank: true, formulae: [listFormula('D', 1)], showErrorMessage: true, errorTitle: '배송비만 추가할 수 있습니다', error: "새 줄은 구분을 '배송비'로만 적을 수 있습니다." };
-    main.getCell(r, col(COL.product)).dataValidation = { type: 'list', allowBlank: true, formulae: [listFormula('B', methods.length)], showErrorMessage: true, errorTitle: '목록에서 고르세요', error: '버스·퀵·택배 중에서 고르세요.' };
-    if (customers.length > 0) main.getCell(r, col(COL.customer)).dataValidation = { type: 'list', allowBlank: true, formulae: [listFormula('C', customers.length)], showErrorMessage: true, errorTitle: '목록에서 고르세요', error: '이 날짜에 출고가 끝난 고객만 고를 수 있습니다.' };
+  fillSheet(main, mainSpecs, MAIN_HEADER_ROW, rows);
+  const col = (name: string) => H.indexOf(name) + 1;
+  for (const i of shipRows) main.getCell(first + i, col(COL.unit)).fill = READ_FILL; // 배송비 줄의 단위는 항상 박스
+
+  // 필터 합계(1행): 필터로 걸러낸 줄은 빼고 보이는 줄의 금액만 더한다.
+  const label = main.getCell(1, col(COL.unitPrice));
+  label.value = '필터로 걸러진 금액 합계';
+  label.font = { bold: true };
+  label.alignment = { horizontal: 'right' };
+  const total = main.getCell(1, col(COL.amount));
+  total.value = { formula: `SUBTOTAL(109,${cPrice}${first}:${cPrice}${last})`, result: sum };
+  total.font = { bold: true };
+  total.numFmt = WON;
+  main.getRow(1).height = 20;
+
+  // 선택 목록: 사업자구분(사업자 관리의 이름), 입금(완료)
+  for (let r = first; r <= last; r++) {
+    if (sellerList) main.getCell(r, col(COL.seller)).dataValidation = { type: 'list', allowBlank: true, formulae: [sellerList], showErrorMessage: true, errorTitle: '목록에서 고르세요', error: '사업자 관리에 있는 사업자구분만 쓸 수 있습니다.' };
+    main.getCell(r, col(COL.paid)).dataValidation = { type: 'list', allowBlank: true, formulae: [`"${PAID_TEXT}"`], showErrorMessage: true, errorTitle: '입금', error: `입금한 고객은 "${PAID_TEXT}"로 적고, 아니면 비워 두세요.` };
   }
 
-  // 단가표(오늘 나온 품목마다 한 행)
-  if (prices) {
-    const products = [...new Set(input.sales.map((l) => l.product))].sort((a, b) => a.localeCompare(b, 'ko'));
-    const entryOf = new Map(input.prices.map((p) => [p.product, p]));
-    const sheet = workbook.addWorksheet(SHEET_PRICES);
+  // ── 매입 시트(0082 전이면 뺀다) ──
+  if (input.purchases) {
+    const P = PURCHASE_HEADERS;
+    const [pQty, pUnit] = [letter(P, PCOL.quantity), letter(P, PCOL.unitPrice)];
+    const pFirst = PURCHASE_HEADER_ROW + 1;
+    const entries = input.purchases.map((e, i): Value[] => {
+      const r = pFirst + i;
+      return [`${KEY_ENTRY}${e.id}`, e.product, input.suppliers.find((s) => s.id === e.supplierId)?.name ?? null, e.quantity, e.unitPrice, e.amount === null ? formulaCell(pQty, pUnit, r, entryAmount(e)) : e.amount, e.memo || null];
+    });
+    // 그날 주문에 나온 품목 중 아직 매입을 적지 않은 품목은 줄을 미리 만들어 둔다(품목은 회색, 키 없음). 매입처·수량·단가를 적으면 새 매입이 된다.
+    const bought = new Set(input.purchases.map((e) => e.product));
+    const products = [...new Set(input.sales.map((l) => l.product))].filter((p) => !bought.has(p)).sort((a, b) => a.localeCompare(b, 'ko'));
+    products.forEach((product) => entries.push([null, product, null, null, null, formulaCell(pQty, pUnit, pFirst + entries.length, null), null]));
+    const sheet = workbook.addWorksheet(SHEET_PURCHASES);
     fillSheet(
       sheet,
       [
-        { header: COL.key, width: 14, hidden: true },
-        { header: COL.product, width: 20 },
-        { header: COL.saleUnit, width: 13, edit: true, numFmt: WON },
+        { header: PCOL.key, width: 14, hidden: true },
+        { header: PCOL.product, width: 20 },
+        { header: PCOL.supplier, width: 18, edit: true },
+        { header: PCOL.quantity, width: 10, edit: true, numFmt: '#,##0.##' },
+        { header: PCOL.unitPrice, width: 12, edit: true, numFmt: WON },
+        { header: PCOL.amount, width: 14, edit: true, numFmt: WON },
+        { header: PCOL.memo, width: 24, edit: true },
       ],
-      products.map((p) => [p, p, entryOf.get(p)?.saleUnitPrice ?? null]),
+      PURCHASE_HEADER_ROW,
+      entries,
+      BLANK_PURCHASE_ROWS,
     );
-  }
-
-  // 매입 장부(읽기 전용: 가져오기는 아직 이 시트를 읽지 않는다 — 매입은 정산 화면의 매입 장부에서 적는다)
-  if (input.purchases) {
-    fillSheet(
-      workbook.addWorksheet(SHEET_PURCHASES),
-      [
-        { header: '품목', width: 20 },
-        { header: '매입처', width: 18 },
-        { header: '수량(kg)', width: 10, numFmt: '#,##0.##' },
-        { header: '매입 단가', width: 12, numFmt: WON },
-        { header: '매입 금액', width: 14, numFmt: WON },
-        { header: '메모', width: 24 },
-      ],
-      input.purchases.map((p) => [p.product, p.supplier || '(미지정)', p.quantity, p.unitPrice, p.amount, p.memo || null]),
-    );
+    const supplierList = inlineList(input.suppliers.map((s) => s.name));
+    const productList = inlineList([...new Set(input.sales.map((l) => l.product))].sort((a, b) => a.localeCompare(b, 'ko')));
+    for (let i = 0; i < entries.length + BLANK_PURCHASE_ROWS; i++) {
+      const r = pFirst + i;
+      if (i >= entries.length) {
+        const product = sheet.getCell(r, P.indexOf(PCOL.product) + 1);
+        product.fill = EDIT_FILL; // 맨 아래 빈 줄의 품목은 직접 적거나 목록에서 고른다
+        if (productList) product.dataValidation = { type: 'list', allowBlank: true, formulae: [productList] }; // 목록에 없는 품목도 적을 수 있다(경고 없음)
+        sheet.getCell(r, P.indexOf(PCOL.amount) + 1).value = formulaCell(pQty, pUnit, r, null);
+      }
+      if (supplierList) sheet.getCell(r, P.indexOf(PCOL.supplier) + 1).dataValidation = { type: 'list', allowBlank: true, formulae: [supplierList], showErrorMessage: true, errorTitle: '목록에서 고르세요', error: '상품 관리의 매입처만 쓸 수 있습니다.' };
+    }
   }
 
   // 안내(보이는 시트)
@@ -182,15 +204,13 @@ export async function buildSettlementDayWorkbook(input: DayWorkbookInput): Promi
   [
     `정산 ${input.date} — 이 파일을 고쳐서 정산 화면의 "엑셀 가져오기"로 다시 올리면 일괄 수정됩니다.`,
     '',
-    '· 정산표 시트는 화면과 같은 모양입니다: 고객 줄(굵은 글씨) 아래에 그 고객의 상품 줄과 배송비 줄이 있습니다.',
-    '· 노란 칸만 고치세요. 회색 칸(고객명·구분 등)은 참고용이라 고쳐도 반영되지 않습니다.',
-    '· 칸에 들어 있는 값은 "실제로 쓰는 값"입니다(단가표를 따르는 칸 포함). 그대로 두면 그대로 단가표를 따르고, 다른 값으로 고친 칸만 그 줄의 값으로 저장됩니다.',
-    '· 빈 칸은 "변경 없음"입니다. 값을 지우려면 정산 화면에서 지우세요. 엑셀에서 행을 지워도 삭제되지 않습니다.',
-    '· 사업자구분과 입금(Y/N)은 고객 줄에서 고객 단위로 정합니다. 사업자구분 "미지정"은 고객사의 사업자구분 기본값을 따릅니다.',
-    '· 배송비 줄은 수량 = 박스 수, 판매가 = 배송비 금액입니다. "자동" 줄은 터미널 설정으로 계산한 값이고, 고쳐야 그 값으로 저장됩니다.',
-    '· 새 배송비 줄은 맨 아래 빈 노란 줄에 구분 = 배송비, 고객명, 품목 = 수단(버스·퀵·택배), 판매가 = 금액을 적습니다. 상품·고객 줄은 추가할 수 없습니다.',
-    '· 단가표 시트에서 품목별 판매 단가를 고칠 수 있습니다. 매입은 정산 화면의 "매입 장부"에서 적습니다(이 파일에는 없습니다).',
-    '· 매입 시트는 그날의 매입 장부를 내려받은 참고용입니다(고쳐도 가져오기에 반영되지 않습니다). 매입은 정산 화면의 "매입 장부"에서 적습니다.',
+    '· 정산 시트: 한 줄 = 상품 한 줄 또는 배송비 한 줄입니다. 터미널·고객명·구분·품목·주문(회색)은 참고용이라 고쳐도 반영되지 않습니다. 필터를 걸어 고객별·구분별로 볼 수 있습니다.',
+    '· 노란 칸(수량·단위·단가·금액·사업자구분·입금)만 고치세요. 금액은 수량 × 단가 수식입니다. 금액을 직접 적으면 그 값이 우선합니다.',
+    '· 배송비 줄: 수량 = 출고 박스 수, 단가 = 박스당 금액입니다. 버스는 터미널 단가가 미리 들어 있고, 퀵은 거리마다 달라서 단가(또는 금액)를 직접 적습니다(퀵을 쓰는 고객사만 줄이 미리 있습니다).',
+    '· 사업자구분·입금은 고객 단위라 그 고객의 모든 줄에 같은 값을 적습니다. 한 고객 안에서 값이 다르면 가져오기가 거부됩니다. 입금은 "완료" 또는 빈칸입니다.',
+    '· 칸을 비우면 "변경 없음"입니다(입금만 빈칸 = 미입금). 메모를 지우려면 정산 화면에서 지우세요. 엑셀에서 행을 지워도 삭제되지 않습니다.',
+    '· 정산 시트의 줄은 모두 주문 목록에서 만들어집니다(줄을 새로 넣을 수 없습니다). 배송비 줄을 더 넣으려면 정산 화면의 "＋ 배송비"를 쓰세요.',
+    '· 매입 시트: 한 줄 = 한 번의 매입입니다. 그날 주문에 나온 품목마다 줄이 미리 있으니(품목은 회색) 매입처·수량·단가를 적으면 새 매입이 되고, 같은 품목을 여러 곳에서 샀으면 맨 아래 빈 줄에 품목을 골라 한 줄 더 적습니다. 이미 있는 매입 줄을 고치면 수정입니다. 칸을 비우면 빈 값으로 저장됩니다. 매입 줄 삭제는 정산 화면의 매입 장부에서 합니다(엑셀에서 행을 지워도 삭제되지 않습니다).',
     '· 숨겨진 "키" 열을 지우거나 바꾸지 마세요(행을 찾는 데 씁니다).',
     '· 가져오기 전에 변경 목록을 미리 보여 드립니다. 오류가 하나라도 있으면 아무것도 저장하지 않습니다. 다른 날짜 파일은 가져올 수 없습니다.',
   ].forEach((line, i) => {
@@ -209,7 +229,7 @@ export async function buildSettlementDayWorkbook(input: DayWorkbookInput): Promi
   return new Blob([buffer], { type: XLSX_TYPE });
 }
 
-// ── 읽기 ────────────────────────────────────────────────────────────────
+// ── 읽기 ─────────────────────────────────────────────────────────────
 
 function toCell(v: CellValue | undefined): Cell {
   if (v === null || v === undefined) return null;
@@ -226,15 +246,15 @@ function toCell(v: CellValue | undefined): Cell {
   return null;
 }
 
-function readSheet(sheet: Worksheet | undefined, headers: string[]): RawRow[] | null {
+function readSheet(sheet: Worksheet | undefined, headers: string[], headerRow: number): RawRow[] | null {
   if (!sheet) return null;
   const columnOf = new Map<string, number>();
-  sheet.getRow(1).eachCell((cell, col) => {
+  sheet.getRow(headerRow).eachCell((cell, col) => {
     const name = String(toCell(cell.value) ?? '').trim();
     if (headers.includes(name)) columnOf.set(name, col);
   });
   const rows: RawRow[] = [];
-  for (let n = 2; n <= sheet.rowCount; n++) {
+  for (let n = headerRow + 1; n <= sheet.rowCount; n++) {
     const row = sheet.getRow(n);
     const cells: Record<string, Cell> = {};
     let any = false;
@@ -256,7 +276,7 @@ export async function parseSettlementDayWorkbook(buffer: ArrayBuffer): Promise<P
   const date = typeof dateValue === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateValue.trim()) ? dateValue.trim() : null;
   return {
     date,
-    main: readSheet(workbook.getWorksheet(SHEET_MAIN), MAIN_HEADERS),
-    prices: readSheet(workbook.getWorksheet(SHEET_PRICES), PRICE_HEADERS),
+    main: readSheet(workbook.getWorksheet(SHEET_MAIN), MAIN_HEADERS, MAIN_HEADER_ROW),
+    purchases: readSheet(workbook.getWorksheet(SHEET_PURCHASES), PURCHASE_HEADERS, PURCHASE_HEADER_ROW),
   };
 }
