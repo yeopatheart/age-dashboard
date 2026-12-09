@@ -13,10 +13,10 @@ export function Key({ color, kind }: { color: string; kind: 'line' | 'box' }) {
   return <span className={kind === 'line' ? 'viz-key-line' : 'viz-key-box'} style={{ background: color }} aria-hidden />;
 }
 
-export function Legend({ kind }: { kind: 'line' | 'box' }) {
+export function Legend({ kind, series = SERIES }: { kind: 'line' | 'box'; series?: readonly (typeof SERIES)[number][] }) {
   return (
     <div className="viz-legend">
-      {SERIES.map((s) => (
+      {series.map((s) => (
         <span key={s.key} className="viz-legend-item"><Key color={s.color} kind={kind} />{s.name}</span>
       ))}
     </div>

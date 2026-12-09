@@ -399,10 +399,7 @@ type SettlementSale = {
   unit_override: string | null;
   paid: boolean;
   memo: string | null;
-  // 줄 단위 매입(0065): 줄에서 고친 값. null이면 날짜별 품목 단가표를 따른다
-  supplier_id: string | null;
-  purchase_unit_price: number | null;
-  purchase_price: number | null;
+  // 줄 단위 매입 열(0065의 supplier_id·purchase_unit_price·purchase_price)은 0082부터 매입 장부로 옮겨서 코드가 읽지 않는다.
   updated_at: string;
 };
 
@@ -411,8 +408,21 @@ type SettlementPrice = {
   order_date: string;
   product_name: string;
   sale_unit_price: number | null;
+  // 기본 매입처·매입 단가 열(0065)은 0082부터 매입 장부로 옮겨서 코드가 읽지 않는다.
+  updated_at: string;
+};
+
+// 정산 매입 장부(0082): 한 줄 = 한 번의 매입(출고일 × 품목 × 매입처). 판매 줄과 연결하지 않는다.
+type SettlementPurchaseEntry = {
+  id: string;
+  order_date: string;
+  product_name: string;
   supplier_id: string | null;
-  purchase_unit_price: number | null;
+  quantity: number;
+  unit_price: number | null;
+  amount: number | null; // 매입 금액(원). null = 아직 금액을 모름
+  memo: string | null;
+  created_at: string;
   updated_at: string;
 };
 
@@ -643,9 +653,10 @@ export type Database = {
       >;
       settlement_sales: TableDef<
         SettlementSale,
-        Pick<SettlementSale, "order_item_id"> & { seller_id?: string | null; price?: number | null; unit_price?: number | null; product_override?: string | null; quantity_override?: number | null; unit_override?: string | null; paid?: boolean; memo?: string | null; supplier_id?: string | null; purchase_unit_price?: number | null; purchase_price?: number | null; updated_at?: string }
+        Pick<SettlementSale, "order_item_id"> & { seller_id?: string | null; price?: number | null; unit_price?: number | null; product_override?: string | null; quantity_override?: number | null; unit_override?: string | null; paid?: boolean; memo?: string | null; updated_at?: string }
       >;
-      settlement_prices: TableDef<SettlementPrice, Pick<SettlementPrice, "order_date" | "product_name"> & { sale_unit_price?: number | null; supplier_id?: string | null; purchase_unit_price?: number | null; updated_at?: string }>;
+      settlement_prices: TableDef<SettlementPrice, Pick<SettlementPrice, "order_date" | "product_name"> & { sale_unit_price?: number | null; updated_at?: string }>;
+      settlement_purchase_entries: TableDef<SettlementPurchaseEntry, Pick<SettlementPurchaseEntry, "order_date" | "product_name" | "quantity"> & { id?: string; supplier_id?: string | null; unit_price?: number | null; amount?: number | null; memo?: string | null; updated_at?: string }>;
       settlement_supplier_payments: TableDef<SettlementSupplierPayment, Pick<SettlementSupplierPayment, "order_date" | "supplier_id"> & { paid?: boolean; updated_at?: string }>;
       settlement_cards: TableDef<SettlementCard, Pick<SettlementCard, "daily_business_id"> & { seller_id?: string | null; paid?: boolean; updated_at?: string }>;
       settlement_shipping: TableDef<

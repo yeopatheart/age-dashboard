@@ -12,8 +12,9 @@ import { buildGroups, editLineCells, editShippingCells, type SheetCol } from './
 // 시트 이름과 머리글(내보내기와 가져오기가 같이 쓴다). 가져올 때는 머리글 이름으로 열을 찾으므로 열 순서를 바꿔도 된다.
 export const SHEET_MAIN = '정산표';
 export const SHEET_PRICES = '단가표';
+export const SHEET_PURCHASES = '매입'; // 내보내기 전용(읽기 전용 참고 시트). 가져오기는 읽지 않는다
 export const SHEET_INFO = '정보'; // 숨김: 정산일(B1). 다른 날짜 파일을 잘못 가져오는 것을 막는다
-export const SHEET_LISTS = '목록'; // 숨김: 사업자구분·매입처·배송비 수단·고객명 선택 목록
+export const SHEET_LISTS = '목록'; // 숨김: 사업자구분·배송비 수단·고객명 선택 목록
 export const COL = {
   key: '키',
   kind: '구분',
@@ -23,16 +24,10 @@ export const COL = {
   unit: '단위',
   unitPrice: '단가',
   price: '판매가', // 배송비 줄은 배송비
-  supplier: '매입처',
-  purchaseUnit: '매입단가',
-  purchase: '매입가',
-  profit: '수익',
   memo: '메모',
   seller: '사업자구분', // 고객 줄에만 있다
   paid: '입금', // 고객 줄에만 있다
   saleUnit: '판매 단가', // 단가표 시트
-  defaultSupplier: '기본 매입처',
-  buyUnit: '매입 단가',
 } as const;
 // 구분 열의 값: 고객 줄(사업자구분·입금), 상품 줄, 배송비 줄
 export const KIND_CUSTOMER = '고객';
@@ -43,8 +38,8 @@ export const KEY_CARD = 'card:';
 export const KEY_ITEM = 'item:';
 export const KEY_SHIP = 'ship:';
 
-export const MAIN_HEADERS: string[] = [COL.key, COL.kind, COL.customer, COL.product, COL.quantity, COL.unit, COL.unitPrice, COL.price, COL.supplier, COL.purchaseUnit, COL.purchase, COL.profit, COL.memo, COL.seller, COL.paid];
-export const PRICE_HEADERS: string[] = [COL.key, COL.product, COL.saleUnit, COL.defaultSupplier, COL.buyUnit];
+export const MAIN_HEADERS: string[] = [COL.key, COL.kind, COL.customer, COL.product, COL.quantity, COL.unit, COL.unitPrice, COL.price, COL.memo, COL.seller, COL.paid];
+export const PRICE_HEADERS: string[] = [COL.key, COL.product, COL.saleUnit];
 
 // 파일에서 읽은 값(화면이 exceljs로 읽어 단순한 값으로 바꿔서 서버에 보낸다)
 export type Cell = string | number | null;
@@ -64,8 +59,7 @@ export interface ImportContext {
   sales: SalesRow[]; // 실제로 쓰는 값(effective)과 줄에서 고친 값(own)이 모두 들어 있다
   shipping: { rows: ShippingRow[]; cards: ShippingCard[] } | null; // null = 배송비 테이블 없음(마이그레이션 전)
   sellers: { id: string; name: string }[];
-  suppliers: { id: string; name: string }[];
-  prices: Map<string, PriceEntry> | null; // 오늘의 단가표(품목 → 값). null = 단가표·줄 단위 매입 테이블 없음(0065 전)
+  prices: Map<string, PriceEntry> | null; // 오늘의 단가표(품목 → 값). null = 단가표 테이블 없음(0065 전)
   cardSettingsAvailable: boolean; // 고객 단위 사업자·입금 테이블(0064)이 있는지
 }
 
@@ -155,7 +149,6 @@ function resolveSeller(t: string, sellers: ImportContext['sellers']): string | n
   return sellers.find((s) => s.name === t)?.id;
 }
 const sellerLabel = (id: string | null, sellers: ImportContext['sellers']) => (id === null ? '미지정' : (sellers.find((s) => s.id === id)?.name ?? '(알 수 없음)'));
-const supplierLabel = (id: string | null, suppliers: ImportContext['suppliers']) => (id === null ? '(비어 있음)' : (suppliers.find((s) => s.id === id)?.name ?? '(알 수 없음)'));
 
 // ── 정산표 시트 ────────────────────────────────────────────────────────────
 
@@ -166,23 +159,17 @@ const LINE_CELLS: { col: SheetCol; header: string; label: string; numeric: boole
   { col: 'unit', header: COL.unit, label: '단위', numeric: false },
   { col: 'unitPrice', header: COL.unitPrice, label: '단가', numeric: true },
   { col: 'price', header: COL.price, label: '판매가', numeric: true },
-  { col: 'supplier', header: COL.supplier, label: '매입처', numeric: false },
-  { col: 'purchaseUnit', header: COL.purchaseUnit, label: '매입단가', numeric: true },
-  { col: 'purchase', header: COL.purchase, label: '매입가', numeric: true },
   { col: 'memo', header: COL.memo, label: '메모', numeric: false },
 ];
 
 // 줄의 "지금 값"(실제로 쓰는 값). 엑셀에는 이 값이 들어 있다.
-function currentLineValue(row: SalesRow, col: SheetCol, suppliers: ImportContext['suppliers']): number | string | null {
+function currentLineValue(row: SalesRow, col: SheetCol): number | string | null {
   switch (col) {
     case 'product': return row.product;
     case 'quantity': return row.quantity;
     case 'unit': return row.unit;
     case 'unitPrice': return row.unitPrice;
     case 'price': return row.price;
-    case 'supplier': return row.supplierId === null ? '' : (suppliers.find((s) => s.id === row.supplierId)?.name ?? '');
-    case 'purchaseUnit': return row.purchaseUnitPrice;
-    case 'purchase': return row.purchasePrice;
     default: return row.memo;
   }
 }
@@ -248,7 +235,7 @@ function planMain(ctx: ImportContext, rows: RawRow[], issues: Issues): { cards: 
       for (const c of LINE_CELLS) {
         const raw = r.cells[c.header];
         if (isBlank(raw)) continue;
-        const current = currentLineValue(row, c.col, ctx.suppliers);
+        const current = currentLineValue(row, c.col);
         if (c.numeric) {
           const n = parseNumber(raw);
           if (n !== null && same(n, current as number | null)) continue;
@@ -261,7 +248,7 @@ function planMain(ctx: ImportContext, rows: RawRow[], issues: Issues): { cards: 
         }
       }
       if (cells.length === 0) continue;
-      const edit = editLineCells(row, cells, ctx.suppliers);
+      const edit = editLineCells(row, cells);
       if (edit !== null && 'error' in edit) {
         issue(issues, sheet, r.row, edit.error);
         continue;
@@ -389,30 +376,18 @@ function planPrices(ctx: ImportContext, rows: RawRow[], issues: Issues): PriceCh
       issue(issues, sheet, r.row, `오늘 정산표에 없는 품목입니다: ${product} (내보낸 뒤 주문이 바뀌었거나 다른 파일입니다)`);
       continue;
     }
-    const current: PriceEntry = ctx.prices.get(product) ?? { saleUnitPrice: null, supplierId: null, purchaseUnitPrice: null };
+    const current: PriceEntry = ctx.prices.get(product) ?? { saleUnitPrice: null };
     const next = { ...current };
     const diffs: Diff[] = [];
     const before = issues.length;
-    for (const [header, label, field] of [[COL.saleUnit, '판매 단가', 'saleUnitPrice'], [COL.buyUnit, '매입 단가', 'purchaseUnitPrice']] as const) {
-      const raw = r.cells[header];
-      if (isBlank(raw)) continue;
+    const raw = r.cells[COL.saleUnit];
+    if (!isBlank(raw)) {
       const n = parseNumber(raw);
       if (n === null || !Number.isInteger(n) || n < 0 || n > MAX_SHIPPING_AMOUNT) {
-        issue(issues, sheet, r.row, `'${header}' 값이 올바르지 않습니다: ${text(raw)} (0 이상의 정수로 입력하세요)`);
-        continue;
-      }
-      if (n !== current[field]) {
-        next[field] = n;
-        diffs.push({ field: label, before: won(current[field]), after: won(n) });
-      }
-    }
-    const supplierCell = r.cells[COL.defaultSupplier];
-    if (!isBlank(supplierCell)) {
-      const supplier = ctx.suppliers.find((s) => s.name === text(supplierCell));
-      if (!supplier) issue(issues, sheet, r.row, `'기본 매입처'가 상품 관리에 없습니다: ${text(supplierCell)}`);
-      else if (supplier.id !== current.supplierId) {
-        next.supplierId = supplier.id;
-        diffs.push({ field: '기본 매입처', before: supplierLabel(current.supplierId, ctx.suppliers), after: supplier.name });
+        issue(issues, sheet, r.row, `'${COL.saleUnit}' 값이 올바르지 않습니다: ${text(raw)} (0 이상의 정수로 입력하세요)`);
+      } else if (n !== current.saleUnitPrice) {
+        next.saleUnitPrice = n;
+        diffs.push({ field: '판매 단가', before: won(current.saleUnitPrice), after: won(n) });
       }
     }
     if (issues.length === before && diffs.length > 0) changes.push({ product, entry: next, diffs });

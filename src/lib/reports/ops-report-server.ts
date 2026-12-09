@@ -65,13 +65,19 @@ export async function loadSalesInputTimes(supabase: Client, itemIds: string[]): 
   return new Map(rows.map((r) => [r.order_item_id, Date.parse(r.updated_at)]));
 }
 
-// 매입 단가 입력 시각(품목 단가표의 updated_at, 0065). 키는 `출고일|품목`. 매입 단가를 넣은 행만 센다. 테이블이 없으면 missingTable 오류를 던진다.
+// 매입 입력 시각(매입 장부의 updated_at, 0082). 키는 `출고일|품목`이고 그 품목의 가장 늦은 입력 시각이다. 테이블이 없으면 missingTable 오류를 던진다.
+// 0082가 옛 매입을 장부로 옮긴 줄은 옮긴 시각이 찍혀 있어서, 그 이전 날짜의 입력 소요 시간은 의미가 없다.
 export async function loadPurchaseInputTimes(supabase: Client, from: string, to: string): Promise<Map<string, number>> {
   const rows = await fetchAll(
-    (a, b) => supabase.from('settlement_prices').select('order_date, product_name, updated_at').not('purchase_unit_price', 'is', null).gte('order_date', from).lte('order_date', to).order('order_date').order('product_name').range(a, b),
+    (a, b) => supabase.from('settlement_purchase_entries').select('id, order_date, product_name, updated_at').gte('order_date', from).lte('order_date', to).order('order_date').order('id').range(a, b),
     '매입 입력 시각 조회 실패: ',
   );
-  return new Map(rows.map((r) => [`${r.order_date}|${r.product_name}`, Date.parse(r.updated_at)]));
+  const latest = new Map<string, number>();
+  for (const r of rows) {
+    const key = `${r.order_date}|${r.product_name}`;
+    latest.set(key, Math.max(latest.get(key) ?? 0, Date.parse(r.updated_at)));
+  }
+  return latest;
 }
 
 // ─── 주문 입력 품질 · 라벨·상차 품질용 ────────────────────────────────────────

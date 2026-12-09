@@ -35,9 +35,6 @@ export interface StoredSale {
   sellerId: string | null;
   price: number | null;
   unitPrice: number | null;
-  supplierId: string | null; // 줄에서 고친 매입처·매입단가·매입가(0065). null이면 날짜별 품목 단가표를 따른다
-  purchaseUnitPrice: number | null;
-  purchasePrice: number | null;
   productOverride: string | null; // 정산에서 고친 품목명·수량·단위(없으면 주문 목록 값)
   quantityOverride: number | null;
   unitOverride: string | null;
@@ -61,9 +58,6 @@ export interface SalesRow extends LineOwn {
   // 실제로 쓰는 값(줄에서 고친 값이 있으면 그것, 없으면 날짜별 품목 단가표). 영수증·리포트는 이 값을 쓴다. 고친 값은 LineOwn 필드(unitPriceOwn 등).
   price: number | null; // 판매가: 줄 판매가 ?? 단가 × 수량
   unitPrice: number | null; // 판매 단가(영수증의 단가 칸)
-  supplierId: string | null; // 매입처
-  purchaseUnitPrice: number | null; // 매입 단가
-  purchasePrice: number | null; // 매입가: 줄 매입가 ?? 매입 단가 × 수량
   paid: boolean; // 고객 카드의 입금 여부. 같은 카드의 줄은 모두 같다
   memo: string;
 }
@@ -83,7 +77,7 @@ export function buildSalesRows(cards: SalesSourceCard[], items: SalesSourceItem[
     const s = storedByItem.get(item.id);
     const original = { product: item.productName, quantity, unit: item.unit };
     const resolved = resolveSalesEdit(original, s);
-    const own: LineOwn = { unitPriceOwn: s?.unitPrice ?? null, priceOwn: s?.price ?? null, supplierOwn: s?.supplierId ?? null, purchaseUnitOwn: s?.purchaseUnitPrice ?? null, purchaseOwn: s?.purchasePrice ?? null };
+    const own: LineOwn = { unitPriceOwn: s?.unitPrice ?? null, priceOwn: s?.price ?? null };
     rows.push({
       sortOrder: card.sortOrder,
       sequence: item.productSequence,

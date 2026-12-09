@@ -10,13 +10,12 @@ const DATE = '2026-11-14';
 const CARD = '11111111-1111-4111-8111-111111111111';
 const SELLER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const SELLER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const SUPPLIER = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 const sale = (over: Partial<SalesRow> = {}): SalesRow => ({
   itemId: 'item-1', cardId: CARD, orderDate: DATE, customer: '가고객', product: '광어', quantity: 3, unit: 'kg',
   original: { product: '광어', quantity: 3, unit: 'kg' }, edited: false, terminal: '동서울', secondaryWeightKg: null, sellerId: SELLER_A,
-  price: null, unitPrice: null, supplierId: null, purchaseUnitPrice: null, purchasePrice: null,
-  unitPriceOwn: null, priceOwn: null, supplierOwn: null, purchaseUnitOwn: null, purchaseOwn: null, paid: false, memo: '', ...over,
+  price: null, unitPrice: null,
+  unitPriceOwn: null, priceOwn: null, paid: false, memo: '', ...over,
 });
 const ship = (over: Partial<ShippingRow> = {}): ShippingRow => ({
   key: `${CARD}|bus`, cardId: CARD, orderDate: DATE, customer: '가고객', terminal: '동서울', method: 'bus', boxes: 3, rate: 10000, amount: 30000,
@@ -29,7 +28,6 @@ const ctx = (over: Partial<ImportContext> = {}): ImportContext => ({
   sales: [sale()],
   shipping: { rows: [ship()], cards: [card()] },
   sellers: [{ id: SELLER_A, name: '열두달수산' }, { id: SELLER_B, name: '바른수산' }],
-  suppliers: [{ id: SUPPLIER, name: '통영수산' }],
   prices: new Map(),
   cardSettingsAvailable: true,
   ...over,
@@ -54,17 +52,17 @@ test('상품 줄: 지금 값과 다른 칸만 변경으로 잡고, 빈 칸과 �
 });
 
 test('상품 줄: 단가표를 따르는 값이 들어 있는 칸을 그대로 두면 줄 값으로 저장하지 않는다', () => {
-  const following = sale({ unitPrice: 28000, price: 84000, supplierId: SUPPLIER, purchaseUnitPrice: 20000, purchasePrice: 60000 });
-  const plan = planImport(ctx({ sales: [following] }), book({ main: [item({ [COL.unitPrice]: 28000, [COL.price]: 84000, [COL.supplier]: '통영수산', [COL.purchaseUnit]: 20000, [COL.purchase]: 60000 })] }));
+  const following = sale({ unitPrice: 28000, price: 84000 });
+  const plan = planImport(ctx({ sales: [following] }), book({ main: [item({ [COL.unitPrice]: 28000, [COL.price]: 84000 })] }));
   assert.deepEqual(plan.errors, []);
   assert.equal(planChangeCount(plan), 0);
 });
 
-test('상품 줄: 단가표를 따르던 칸을 다른 값으로 고치면 그 줄의 값으로 저장하고, 매입처는 이름으로 찾는다', () => {
-  const following = sale({ unitPrice: 28000, price: 84000, purchaseUnitPrice: 20000, purchasePrice: 60000 });
-  const plan = planImport(ctx({ sales: [following] }), book({ main: [item({ [COL.unitPrice]: 30000, [COL.supplier]: '통영수산', [COL.purchase]: 55000 })] }));
+test('상품 줄: 단가표를 따르던 칸을 다른 값으로 고치면 그 줄의 값으로 저장한다', () => {
+  const following = sale({ unitPrice: 28000, price: 84000 });
+  const plan = planImport(ctx({ sales: [following] }), book({ main: [item({ [COL.unitPrice]: 30000, [COL.price]: 80000 })] }));
   assert.deepEqual(plan.errors, []);
-  assert.deepEqual(plan.sales[0].fields, { unitPrice: 30000, supplierId: SUPPLIER, purchasePrice: 55000 });
+  assert.deepEqual(plan.sales[0].fields, { unitPrice: 30000, price: 80000 });
 });
 
 test('상품 줄: 수량을 고치면 자동 계산으로 저장돼 있던 총액을 새 수량으로 다시 계산한다(화면과 같은 규칙)', () => {
@@ -73,7 +71,7 @@ test('상품 줄: 수량을 고치면 자동 계산으로 저장돼 있던 총�
   assert.deepEqual(plan.sales[0].fields, { quantity: 1.1, price: 30800 });
 });
 
-test('상품 줄: 숫자 형식·범위·모르는 매입처·모르는 키·중복 키·키 없는 줄은 오류로 모은다', () => {
+test('상품 줄: 숫자 형식·범위·모르는 키·중복 키·키 없는 줄은 오류로 모은다', () => {
   const plan = planImport(
     ctx(),
     book({
@@ -83,7 +81,7 @@ test('상품 줄: 숫자 형식·범위·모르는 매입처·모르는 키·중
         row(4, { [COL.key]: 'item:nope', [COL.price]: 100 }),
         row(5, { [COL.key]: '', [COL.kind]: '상품', [COL.price]: 100 }),
         row(6, { [COL.key]: 'weird', [COL.price]: 100 }),
-        row(7, { [COL.key]: 'item:item-2', [COL.supplier]: '모르는곳' }),
+        row(7, { [COL.key]: 'item:item-2', [COL.quantity]: 'x' }),
       ],
     }),
   );
@@ -134,18 +132,19 @@ test('배송비 줄: 배송비 테이블이 없으면 새 줄은 오류', () => 
   assert.equal(plan.errors.length, 1);
 });
 
-test('단가표: 바뀐 칸만 변경으로 잡고 매입처는 이름으로 찾는다', () => {
-  const prices = new Map([['광어', { saleUnitPrice: 28000, supplierId: null, purchaseUnitPrice: null }]]);
-  const plan = planImport(ctx({ prices }), book({ prices: [row(2, { [COL.key]: '광어', [COL.saleUnit]: 28000, [COL.defaultSupplier]: '통영수산', [COL.buyUnit]: '20,000' })] }));
+test('단가표: 바뀐 칸만 변경으로 잡는다', () => {
+  const prices = new Map([['광어', { saleUnitPrice: 28000 }]]);
+  assert.equal(planImport(ctx({ prices }), book({ prices: [row(2, { [COL.key]: '광어', [COL.saleUnit]: 28000 })] })).prices.length, 0);
+  const plan = planImport(ctx({ prices }), book({ prices: [row(2, { [COL.key]: '광어', [COL.saleUnit]: '29,000' })] }));
   assert.deepEqual(plan.errors, []);
-  assert.deepEqual(plan.prices.map((p) => [p.product, p.entry]), [['광어', { saleUnitPrice: 28000, supplierId: SUPPLIER, purchaseUnitPrice: 20000 }]]);
-  assert.deepEqual(plan.prices[0].diffs.map((d) => d.field), ['매입 단가', '기본 매입처']);
+  assert.deepEqual(plan.prices.map((p) => [p.product, p.entry]), [['광어', { saleUnitPrice: 29000 }]]);
+  assert.deepEqual(plan.prices[0].diffs.map((d) => d.field), ['판매 단가']);
 });
 
-test('단가표: 오늘 없는 품목·모르는 매입처·잘못된 숫자·테이블 없음은 오류', () => {
+test('단가표: 오늘 없는 품목·잘못된 숫자·테이블 없음은 오류', () => {
   const two = ctx({ sales: [sale(), sale({ itemId: 'item-2', product: '참돔' })], prices: new Map() });
-  const bad = planImport(two, book({ prices: [row(2, { [COL.key]: '없는품목', [COL.saleUnit]: 1 }), row(3, { [COL.key]: '광어', [COL.defaultSupplier]: '모르는곳' }), row(4, { [COL.key]: '참돔', [COL.saleUnit]: 'x' })] }));
-  assert.equal(bad.errors.length, 3);
+  const bad = planImport(two, book({ prices: [row(2, { [COL.key]: '없는품목', [COL.saleUnit]: 1 }), row(3, { [COL.key]: '참돔', [COL.saleUnit]: 'x' })] }));
+  assert.equal(bad.errors.length, 2);
   assert.equal(planImport(ctx({ prices: null }), book({ prices: [row(2, { [COL.key]: '광어', [COL.saleUnit]: 1 })] })).errors.length, 1);
 });
 
@@ -159,17 +158,17 @@ test('시트가 파일에 없으면 건너뛴 시트로 알린다', () => {
 const input = (): DayWorkbookInput => ({
   date: DATE,
   sales: [
-    sale({ unitPrice: 28000, price: 84000, supplierId: SUPPLIER, purchaseUnitPrice: 20000, purchasePrice: 60000, memo: '현금' }),
+    sale({ unitPrice: 28000, price: 84000, memo: '현금' }),
     sale({ itemId: 'item-2', product: '참돔', original: { product: '참돔', quantity: 3, unit: 'kg' }, sellerId: null, price: 4500, priceOwn: 4500 }),
   ],
   shipping: [ship(), ship({ key: `${CARD}|quick`, method: 'quick', amount: 12000, saved: true, paid: true })],
   sellers: [{ id: SELLER_A, name: '열두달수산' }, { id: SELLER_B, name: '바른수산' }],
-  suppliers: [{ id: SUPPLIER, name: '통영수산' }],
-  prices: [{ product: '광어', saleUnitPrice: 28000, supplierId: SUPPLIER, purchaseUnitPrice: 20000 }],
+  prices: [{ product: '광어', saleUnitPrice: 28000 }],
   shippingCustomers: ['가고객'],
-  purchaseAvailable: true,
+  purchases: [{ product: '광어', supplier: '통영수산', quantity: 10, unitPrice: 9000, amount: 90000, memo: '' }, { product: '광어', supplier: '', quantity: 2, unitPrice: null, amount: null, memo: '현금' }],
+  pricesAvailable: true,
 });
-const roundCtx = (): ImportContext => ctx({ sales: input().sales, shipping: { rows: input().shipping!, cards: [card()] }, prices: new Map([['광어', { saleUnitPrice: 28000, supplierId: SUPPLIER, purchaseUnitPrice: 20000 }]]) });
+const roundCtx = (): ImportContext => ctx({ sales: input().sales, shipping: { rows: input().shipping!, cards: [card()] }, prices: new Map([['광어', { saleUnitPrice: 28000 }]]) });
 
 async function roundTrip(edit?: (wb: ExcelJS.Workbook) => void): Promise<ParsedWorkbook> {
   const blob = await buildSettlementDayWorkbook(input());
@@ -200,7 +199,7 @@ test('왕복: 엑셀에서 고친 칸만 변경으로 읽힌다(수식·사업�
   const parsed = await roundTrip((wb) => {
     const main = wb.getWorksheet('정산표')!;
     main.getCell(4, colOf(main, '판매가')).value = { formula: 'A1*0+6000', result: 6000 }; // 참돔 4,500 → 6,000(수식은 계산된 값을 읽는다)
-    main.getCell(3, colOf(main, '매입단가')).value = 21000; // 단가표를 따르던 매입단가를 이 줄만 고침
+    main.getCell(3, colOf(main, '메모')).value = '택배 먼저'; // 첫 줄 메모만 고침
     main.getCell(2, colOf(main, '사업자구분')).value = '바른수산';
     main.getCell(2, colOf(main, '입금')).value = 'Y';
     main.getCell(7, colOf(main, '구분')).value = '배송비';
@@ -212,7 +211,7 @@ test('왕복: 엑셀에서 고친 칸만 변경으로 읽힌다(수식·사업�
   });
   const plan = planImport(roundCtx(), parsed);
   assert.deepEqual(plan.errors, []);
-  assert.deepEqual(plan.sales.map((s) => s.fields), [{ purchaseUnitPrice: 21000 }, { price: 6000 }]);
+  assert.deepEqual(plan.sales.map((s) => s.fields), [{ memo: '택배 먼저' }, { price: 6000 }]);
   assert.deepEqual([plan.cards[0].sellerId, plan.cards[0].paid], [SELLER_B, true]);
   assert.equal(plan.shipping.length, 1);
   assert.deepEqual([plan.shipping[0].input.method, plan.shipping[0].input.amount], ['parcel', 3000]);
@@ -225,11 +224,29 @@ test('왕복: 정보 시트가 없는 파일은 가져올 수 없다', async () 
   assert.equal(planImport(ctx(), parsed).errors.length, 1);
 });
 
-test('왕복: 단가표·줄 단위 매입이 없으면(0065 전) 매입 열과 단가표 시트를 뺀다', async () => {
-  const blob = await buildSettlementDayWorkbook({ ...input(), purchaseAvailable: false, prices: [] });
+test('왕복: 단가표가 없으면(0065 전) 단가표 시트를 뺀다. 매입 열은 처음부터 없다', async () => {
+  const blob = await buildSettlementDayWorkbook({ ...input(), pricesAvailable: false, prices: [] });
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(await blob.arrayBuffer());
   assert.equal(wb.getWorksheet('단가표'), undefined);
   const main = wb.getWorksheet('정산표')!;
-  assert.equal(main.getCell(3, colOf(main, '매입처')).value, null);
+  assert.equal(colOf(main, '매입처'), 0);
+  assert.equal(colOf(main, '매입가'), 0);
+});
+
+test('내보내기: 매입 시트에 그날 매입 장부가 들어가고, 가져오기 계획은 이 시트를 읽지 않는다', async () => {
+  const parsed = await roundTrip((wb) => {
+    const sheet = wb.getWorksheet('매입')!;
+    assert.deepEqual([sheet.getCell(2, 1).value, sheet.getCell(2, 2).value, sheet.getCell(2, 5).value], ['광어', '통영수산', 90000]);
+    assert.equal(sheet.getCell(3, 2).value, '(미지정)');
+    sheet.getCell(2, 5).value = 1; // 고쳐도 가져오기에 영향이 없다
+  });
+  assert.equal(planChangeCount(planImport(roundCtx(), parsed)), 0);
+});
+
+test('내보내기: 매입 장부 테이블이 없으면(0082 전) 매입 시트를 뺀다', async () => {
+  const blob = await buildSettlementDayWorkbook({ ...input(), purchases: null });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await blob.arrayBuffer());
+  assert.equal(wb.getWorksheet('매입'), undefined);
 });

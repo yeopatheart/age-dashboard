@@ -32,9 +32,6 @@ export async function upsertSalesChanges(supabase: Client, changes: SalesChange[
     if (f.product !== undefined) cols.product_override = f.product;
     if (f.quantity !== undefined) cols.quantity_override = f.quantity;
     if (f.unit !== undefined) cols.unit_override = f.unit;
-    if (f.supplierId !== undefined) cols.supplier_id = f.supplierId;
-    if (f.purchaseUnitPrice !== undefined) cols.purchase_unit_price = f.purchaseUnitPrice;
-    if (f.purchasePrice !== undefined) cols.purchase_price = f.purchasePrice;
     if (f.memo !== undefined) cols.memo = f.memo === '' ? null : f.memo;
     return { id: c.itemId, cols };
   });
@@ -84,7 +81,7 @@ export async function upsertCardChanges(supabase: Client, changes: CardChange[])
 // 날짜별 품목 단가표(행 전체 값을 보낸다).
 export async function upsertPriceChanges(supabase: Client, orderDate: string, changes: PriceChange[]): Promise<Result> {
   for (let i = 0; i < changes.length; i += CHUNK) {
-    const rows = changes.slice(i, i + CHUNK).map((c) => ({ order_date: orderDate, product_name: c.product, sale_unit_price: c.entry.saleUnitPrice, supplier_id: c.entry.supplierId, purchase_unit_price: c.entry.purchaseUnitPrice }));
+    const rows = changes.slice(i, i + CHUNK).map((c) => ({ order_date: orderDate, product_name: c.product, sale_unit_price: c.entry.saleUnitPrice }));
     const { error } = await supabase.from('settlement_prices').upsert(rows, { onConflict: 'order_date,product_name' });
     if (error) return { error: error.code === '23503' ? FK_MESSAGE : error.message };
   }
