@@ -33,6 +33,7 @@ const quantityText = (q: number) => String(Number(q.toFixed(2)));
 
 interface GroupActions {
   toggle: (cardId: string) => void;
+  fold: (cardId: string) => void; // 품목 줄 펼치기·접기
   saveCard: (cardIds: string[], patch: { sellerId?: string | null; paid?: boolean }) => Promise<boolean>;
   addShipping: (g: SheetGroup, method: ShippingMethod, boxes: number) => void;
   commitCell: (target: FlatRow, col: SheetCol, text: string) => void;
@@ -43,16 +44,19 @@ interface GroupActions {
 // 고객 묶음 하나(머리줄 + 상품 줄 + 배송비 줄). 칸 하나를 저장할 때 표 전체(수백 줄)를 다시 그리지 않도록, 내용(sig)이 바뀐 묶음만 다시 그린다.
 // actions의 함수들은 화면 상태를 읽지 않고 setState만 부르므로(위 apply·saveCard 참고) 예전 렌더의 함수를 그대로 써도 결과가 같다 — 그래서 비교에서 뺀다.
 const GroupRows = memo(
-  function GroupRows({ g, base, selected, canEdit, sellers, canAddShipping, boxes, nos, actions }: { g: SheetGroup; sig: string; base: number; selected: boolean; canEdit: boolean; sellers: Option[]; canAddShipping: boolean; boxes: number; nos: string; actions: GroupActions }) {
+  function GroupRows({ g, base, open, selected, canEdit, sellers, canAddShipping, boxes, nos, actions }: { g: SheetGroup; sig: string; base: number; open: boolean; selected: boolean; canEdit: boolean; sellers: Option[]; canAddShipping: boolean; boxes: number; nos: string; actions: GroupActions }) {
     const totals = groupTotals(g);
     const missing = SHIPPING_METHODS.filter((m) => !g.shipping.some((s) => s.method === m.key));
     return (
       <>
         <tr className="st-group">
           <td className="ak-check">{canEdit && <input type="checkbox" checked={selected} onChange={() => actions.toggle(g.cardId)} aria-label={`${g.customer} 선택`} />}</td>
-          <td colSpan={SHEET_COLS.length + 2}>
+          <td colSpan={SHEET_COLS.length + 1}>
             <div className="st-group-inner">
-              <strong className="st-group-name">{g.customer}</strong>
+              <button type="button" className="st-fold" aria-expanded={open} aria-label={`${g.customer} 품목 ${open ? '접기' : '펼치기'}`} onClick={() => actions.fold(g.cardId)}>
+                <span className="st-fold-icon" aria-hidden="true" />
+                <strong className="st-group-name">{g.customer}</strong>
+              </button>
               <span className="ak-sub">{g.terminal}</span>
               <select className="ak-select ak-select-seller" value={g.sellerId ?? ''} disabled={!canEdit} aria-label={`${g.customer} 사업자 구분`} onChange={(e) => void actions.saveCard([g.cardId], { sellerId: e.target.value === '' ? null : e.target.value })}>
                 <option value="">사업자 미지정</option>
@@ -68,6 +72,7 @@ const GroupRows = memo(
                   {missing.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
                 </select>
               )}
+              {!open && <span className="ak-sub">품목 {g.lines.length}개</span>}
               {nos !== '' && <span className="ak-sub" title="이미 발행한 영수증 번호">영수증 NO.{nos}</span>}
               <span className="ak-spacer" />
               {totals.unpriced > 0 && <span className="ak-sub" style={{ color: '#b45309' }}>미입력 {totals.unpriced}줄</span>}
@@ -78,7 +83,7 @@ const GroupRows = memo(
             </div>
           </td>
         </tr>
-        {g.lines.map((l, i) => {
+        {open && g.lines.map((l, i) => {
           const r = base + i;
           const target: FlatRow = { kind: 'line', row: l };
           const name = `${g.customer} ${l.product}`;
@@ -96,7 +101,7 @@ const GroupRows = memo(
             </tr>
           );
         })}
-        {g.shipping.map((s, i) => {
+        {open && g.shipping.map((s, i) => {
           const r = base + g.lines.length + i;
           const target: FlatRow = { kind: 'ship', row: s };
           const name = `${g.customer} ${shippingLabel(s.method)}`;
@@ -130,7 +135,7 @@ const GroupRows = memo(
       </>
     );
   },
-  (a, b) => a.sig === b.sig && a.base === b.base && a.selected === b.selected && a.canEdit === b.canEdit && a.sellers === b.sellers && a.canAddShipping === b.canAddShipping && a.boxes === b.boxes && a.nos === b.nos,
+  (a, b) => a.sig === b.sig && a.base === b.base && a.open === b.open && a.selected === b.selected && a.canEdit === b.canEdit && a.sellers === b.sellers && a.canAddShipping === b.canAddShipping && a.boxes === b.boxes && a.nos === b.nos,
 );
 
 export function SheetClient({
@@ -164,6 +169,7 @@ export function SheetClient({
   const [cardEdits, setCardEdits] = useState<Record<string, { sellerId?: string | null; paid?: boolean }>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set()); // 선택한 고객 카드
   const [search, setSearch] = useState('');
+  const [expanded, setExpanded] = useState<Set<string>>(new Set()); // 펼친 고객 카드(처음에는 모두 접힘)
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [saving, setSaving] = useState(0);
   const [justSaved, setJustSaved] = useState(false);
@@ -189,8 +195,13 @@ export function SheetClient({
     const k = search.trim().toLowerCase();
     return k ? groups.filter((g) => g.customer.toLowerCase().includes(k) || g.lines.some((l) => l.product.toLowerCase().includes(k))) : groups;
   }, [groups, search]);
-  // 화면에 보이는 줄을 위에서 아래로 번호 매긴 것(칸 이동·붙여넣기의 행 번호).
-  const flat: FlatRow[] = shownGroups.flatMap((g) => [...g.lines.map((row): FlatRow => ({ kind: 'line', row })), ...g.shipping.map((row): FlatRow => ({ kind: 'ship', row }))]);
+  // 검색 중에는 찾은 고객을 모두 펼쳐 보인다(접어 둔 채로는 어느 품목이 걸렸는지 알 수 없다).
+  const searching = search.trim() !== '';
+  const isOpen = (g: SheetGroup) => searching || expanded.has(g.cardId);
+  const openGroups = shownGroups.filter(isOpen);
+  const allOpen = openGroups.length === shownGroups.length;
+  // 화면에 보이는(펼친 고객의) 줄을 위에서 아래로 번호 매긴 것(칸 이동·붙여넣기의 행 번호). 접힌 고객의 줄은 건너뛴다.
+  const flat: FlatRow[] = openGroups.flatMap((g) => [...g.lines.map((row): FlatRow => ({ kind: 'line', row })), ...g.shipping.map((row): FlatRow => ({ kind: 'ship', row }))]);
   const rowNo = new Map(flat.map((f, i) => [f.kind === 'line' ? f.row.itemId : f.row.key, i]));
   const boxesOf = new Map(cards.map((c) => [c.cardId, c.boxes]));
 
@@ -290,6 +301,7 @@ export function SheetClient({
   };
 
   const addShipping = (g: SheetGroup, method: ShippingMethod, boxes: number) => {
+    setExpanded((prev) => new Set(prev).add(g.cardId)); // 추가한 배송비 줄이 바로 보이게 펼친다
     const next: ShippingRow = { key: shippingKey(g.cardId, method), cardId: g.cardId, orderDate: date, customer: g.customer, terminal: g.terminal, method, boxes, rate: null, amount: 0, saved: true, sellerId: g.sellerId, paid: g.paid, memo: '', quickBlocked: false };
     void apply([{ kind: 'ship', next }]);
   };
@@ -383,6 +395,12 @@ export function SheetClient({
       return next;
     });
   const allShownSelected = shownGroups.length > 0 && shownGroups.every((g) => selected.has(g.cardId));
+  const fold = (cardId: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(cardId)) next.add(cardId);
+      return next;
+    });
   const toggleAll = () => setSelected(allShownSelected ? new Set() : new Set(shownGroups.map((g) => g.cardId)));
   const selectedGroups = groups.filter((g) => selected.has(g.cardId));
   const issuedNos = (g: SheetGroup) => issued.filter((r) => r.orderDate === date && r.customerName === g.customer.slice(0, 60)).map((r) => r.receiptNo).sort((a, b) => a - b);
@@ -405,6 +423,11 @@ export function SheetClient({
       >
         <div className="st-card-tools">
           <SearchInput value={search} onChange={setSearch} placeholder="고객명·품목 검색" />
+          {shownGroups.length > 0 && (
+            <button className="ak-btn" disabled={searching} onClick={() => setExpanded(allOpen ? new Set() : new Set(shownGroups.map((g) => g.cardId)))}>
+              {allOpen ? '모두 접기' : '모두 펼치기'}
+            </button>
+          )}
           {canEdit && selected.size > 0 && (
             <div className="ak-bulk ak-bulk-fixed">
               <div className="ak-bulk-head">
@@ -445,7 +468,7 @@ export function SheetClient({
             </thead>
             <tbody>
               {shownGroups.length === 0 && (
-                <tr><td colSpan={SHEET_COLS.length + 3} className="ak-muted" style={{ textAlign: 'center' }}>{groups.length === 0 ? '이 날짜에 출고가 끝난 주문이 없습니다.' : '조건에 맞는 고객이 없습니다.'}</td></tr>
+                <tr><td colSpan={SHEET_COLS.length + 2} className="ak-muted" style={{ textAlign: 'center' }}>{groups.length === 0 ? '이 날짜에 출고가 끝난 주문이 없습니다.' : '조건에 맞는 고객이 없습니다.'}</td></tr>
               )}
               {shownGroups.map((g) => (
                 <GroupRows
@@ -453,13 +476,14 @@ export function SheetClient({
                   g={g}
                   sig={JSON.stringify(g)}
                   base={rowNo.get(g.lines[0]?.itemId ?? g.shipping[0]?.key ?? '') ?? 0}
+                  open={isOpen(g)}
                   selected={selected.has(g.cardId)}
                   canEdit={canEdit}
                   sellers={sellers}
                   canAddShipping={shipping !== null}
                   boxes={boxesOf.get(g.cardId) ?? 1}
                   nos={issuedNos(g).join(', ')}
-                  actions={{ toggle, saveCard, addShipping, commitCell, removeShipping, exclude: (row) => void apply([{ kind: 'ship', next: { ...row, amount: 0, saved: true } }]) }}
+                  actions={{ toggle, fold, saveCard, addShipping, commitCell, removeShipping, exclude: (row) => void apply([{ kind: 'ship', next: { ...row, amount: 0, saved: true } }]) }}
                 />
               ))}
             </tbody>

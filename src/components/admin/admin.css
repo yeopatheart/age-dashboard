@@ -154,8 +154,11 @@ select.ak-input { padding-right: 2.25rem; }
 .st-card-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; font-size: var(--fs-sm); }
 /* 고객을 고르면 나타나는 일괄 바는 새 줄을 만들지 않고 검색창 오른쪽에 붙는다(PC). 휴대폰은 화면 아래 고정(.ak-bulk-fixed). */
 @media (min-width: 769px) {
-  .st-card-tools .ak-bulk { flex-direction: row; align-items: center; gap: 0.5rem; padding: 0.2rem 0.4rem 0.2rem 0.9rem; border-radius: 999px; }
-  .st-card-tools .ak-bulk-head { font-size: var(--fs-sm); flex-wrap: nowrap; gap: 0.4rem; white-space: nowrap; }
+  /* 바 높이 = 검색창 높이(--ctl-h). 안의 버튼은 바 안쪽(테두리 1px + 여백 3px)에 맞춰 --ctl-h - 8px */
+  .st-card-tools .ak-bulk { box-sizing: border-box; flex-direction: row; align-items: center; height: var(--ctl-h); padding: 0 3px 0 0.9rem; border-radius: 999px; }
+  .st-card-tools .ak-bulk-head { font-size: var(--fs-sm); flex-wrap: nowrap; gap: 0.3rem; white-space: nowrap; }
+  .st-card-tools .ak-bulk-head strong { margin-right: 0.3rem; }
+  .st-card-tools .ak-bulk .ak-btn { height: calc(var(--ctl-h) - 8px); padding: 0 0.8rem; }
 }
 /* PC는 행 높이를 낮춰 한 화면에 더 많은 줄이 보이게 한다. 휴대폰은 터치 크기(--ctl-h)를 지킨다. */
 @media (min-width: 769px) {
@@ -210,6 +213,11 @@ select.ak-input { padding-right: 2.25rem; }
 .st-group td { background: #f1f5f9; height: auto; padding-top: 0.35rem; padding-bottom: 0.35rem; border-top: 1px solid var(--border); }
 .st-group-inner { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: var(--fs-sm); padding: 0 0.4rem; }
 .st-group-name { font-size: var(--fs-md); }
+.st-fold { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.3rem 0.1rem 0.1rem; border: 0; border-radius: var(--radius); background: none; font: inherit; color: inherit; cursor: pointer; }
+.st-fold:hover { background: rgba(15, 23, 42, 0.06); }
+.st-fold:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.st-fold-icon { width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--muted-foreground); border-bottom: 2px solid var(--muted-foreground); transform: rotate(-45deg); transition: transform 0.12s; }
+.st-fold[aria-expanded='true'] .st-fold-icon { transform: rotate(45deg); }
 .st-group-total { white-space: nowrap; font-size: var(--fs-md); }
 .st-ship td { background: #f8fafc; }
 .st-ship-name { display: inline-block; padding: 0 0.45rem; font-weight: 600; color: var(--muted-foreground); white-space: nowrap; }
