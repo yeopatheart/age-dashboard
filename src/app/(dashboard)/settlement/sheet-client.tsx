@@ -54,7 +54,6 @@ const GroupRows = memo(
           <td colSpan={SHEET_COLS.length + 1}>
             <div className="st-group-inner">
               <button type="button" className="st-fold" aria-expanded={open} aria-label={`${g.customer} 품목 ${open ? '접기' : '펼치기'}`} onClick={() => actions.fold(g.cardId)}>
-                <span className="st-fold-icon" aria-hidden="true" />
                 <strong className="st-group-name">{g.customer}</strong>
               </button>
               <span className="ak-sub">{g.terminal}</span>

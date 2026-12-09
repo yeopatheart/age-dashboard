@@ -166,7 +166,7 @@ select.ak-input { padding-right: 2.25rem; }
   .st-card .ak-table td { height: 2.1rem; }
   .st-sheet .st-cell { height: 1.75rem; }
   .st-card .ak-table .st-group td { height: auto; padding-top: 0.2rem; padding-bottom: 0.2rem; }
-  .st-group .ak-select { height: 1.75rem; padding-left: 0.8rem; }
+  .st-card .st-group .ak-select { height: 1.5rem; padding: 0 1.7rem 0 0.7rem; background-position: right 0.5rem center; }
   .st-card .st-row-btn { height: 1.6rem; }
 }
 .st-warn { color: #b45309; }
@@ -212,12 +212,12 @@ select.ak-input { padding-right: 2.25rem; }
 .st-supplier-table td { height: 2.4rem; }
 .st-group td { background: #f1f5f9; height: auto; padding-top: 0.35rem; padding-bottom: 0.35rem; border-top: 1px solid var(--border); }
 .st-group-inner { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: var(--fs-sm); padding: 0 0.4rem; }
-.st-group-name { font-size: var(--fs-md); }
-.st-fold { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.3rem 0.1rem 0.1rem; border: 0; border-radius: var(--radius); background: none; font: inherit; color: inherit; cursor: pointer; }
+.st-group-name { font-size: var(--fs-lg); font-weight: 800; }
+/* 고객 머리줄: 고객명이 가장 크고, 사업자·입금·배송비 선택칸은 한 단계 작게 둔다(고객명이 먼저 읽히게). 표 안 컨트롤 규칙(.ak-table-wrap select = md)보다 앞서도록 선택자를 길게 쓴다. */
+.st-card .st-group .ak-select { font-size: var(--fs-xs); font-weight: 600; }
+.st-fold { display: inline-flex; align-items: center; padding: 0.1rem 0.4rem; border: 0; border-radius: var(--radius); background: none; font: inherit; color: inherit; cursor: pointer; }
 .st-fold:hover { background: rgba(15, 23, 42, 0.06); }
 .st-fold:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-.st-fold-icon { width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--muted-foreground); border-bottom: 2px solid var(--muted-foreground); transform: rotate(-45deg); transition: transform 0.12s; }
-.st-fold[aria-expanded='true'] .st-fold-icon { transform: rotate(45deg); }
 .st-group-total { white-space: nowrap; font-size: var(--fs-md); }
 .st-ship td { background: #f8fafc; }
 .st-ship-name { display: inline-block; padding: 0 0.45rem; font-weight: 600; color: var(--muted-foreground); white-space: nowrap; }
