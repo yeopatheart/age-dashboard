@@ -30,7 +30,7 @@ export function buildProductGroups(rows: PurchaseRow[]): GroupPoint[] {
   });
 }
 
-// 사업자별: 판매가·매입가는 모두 상품 줄의 사업자구분(고객 카드 단위 값)으로 센다. rows는 줄 수, missingPrice는 매입가가 없는 줄 수.
+// 사업자별: 판매가를 상품 줄의 사업자구분(고객 카드 단위 값)으로 센다. 매입 장부는 사업자 구분이 없어 매입가·수익은 0으로 둔다(화면은 판매가만 보여 준다). rows는 줄 수.
 export function buildSellerGroups(sales: SalesRow[], sellers: { id: string; name: string }[]): GroupPoint[] {
   const nameById = new Map(sellers.map((s) => [s.id, s.name]));
   const byKey = new Map<string, GroupPoint>();
@@ -47,12 +47,8 @@ export function buildSellerGroups(sales: SalesRow[], sellers: { id: string; name
     const g = group(s.sellerId);
     if (s.price !== null) g.sales += s.price;
     g.rows += 1;
-    if (s.purchasePrice === null) g.missingPrice += 1;
-    else g.purchase += s.purchasePrice;
   }
-  const out = [...byKey.values()];
-  for (const g of out) g.profit = g.sales - g.purchase;
-  return out;
+  return [...byKey.values()];
 }
 
 const byName = (a: GroupPoint, b: GroupPoint) => a.name.localeCompare(b.name, 'ko');
