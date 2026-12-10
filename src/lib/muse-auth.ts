@@ -6,7 +6,9 @@ const MIN_KEY_LENGTH = 32;
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
-export function isValidMuseKey(presented: string | undefined, expected: string | undefined): boolean {
+export function isValidMuseKey(presented: string | undefined, rawExpected: string | undefined): boolean {
+  // 환경변수에 붙여 넣을 때 키 끝에 줄바꿈·공백이 섞여 저장되면(`openssl ... | pbcopy`는 줄바꿈이 붙는다) 평생 일치하지 않으므로 앞뒤 공백은 잘라낸다.
+  const expected = rawExpected?.trim();
   if (!expected || expected.length < MIN_KEY_LENGTH) return false;
   if (!presented) return false;
   // 길이가 달라도 같은 길이의 해시끼리 상수 시간으로 비교한다(길이·내용 단서를 주지 않는다).
