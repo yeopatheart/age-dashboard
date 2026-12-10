@@ -56,5 +56,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // 로그인 전에도 보여야 하는 정적 이미지(로그인 화면 로고 등)는 로그인 확인에서 뺀다 — 넣으면 /login으로 리다이렉트되어 이미지가 깨진다.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)"],
+  // /api/mcp(Muse가 부르는 MCP 서버)는 로그인 세션이 아니라 Bearer 키(MUSE_API_KEY)로 자체 인증하므로 뺀다 — 넣으면 Muse가 /login으로 보내진다.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|api/mcp(?:/|$)|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)"],
 };
