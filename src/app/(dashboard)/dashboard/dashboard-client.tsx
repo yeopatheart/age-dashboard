@@ -2417,8 +2417,21 @@ export function DashboardClient({
                       <span className={`text-xs font-bold break-keep leading-[1.15] ${cancelledCard ? 'text-rose-700 line-through decoration-rose-400' : 'text-slate-800'}`}>{roundOf(row) && <RoundBadge round={roundOf(row) as OrderRound} dense />}<EditableCardName row={row} readOnly={readOnly} onOpen={(el) => openCustomerPanel(row.dailyBusinessId, el)} /></span>
                       {row.memo && <span className="ml-1 w-1.5 h-1.5 shrink-0 rounded-full bg-amber-400" />}
                     </div>
-                    <div className="border-r border-slate-100 px-1 flex items-center justify-center gap-1 whitespace-nowrap bg-slate-50/60">
-                      <span className={`font-bold tabular-nums text-xs leading-none ${row.totalBoxes == null || cancelledCard ? 'text-slate-300' : 'text-slate-700'}`} title="박스 할당에서 정한 박스 수">{cancelledCard ? '-' : (row.totalBoxes ?? '-')}</span>
+                    {/* 별도 주문도 박스 재고 소비량에 잡히도록 주문 목록과 같은 박스 할당 창을 연다(2026-12-10). */}
+                    <div
+                      className={`border-r border-slate-100 px-1 flex items-center justify-center gap-1 whitespace-nowrap ${row.packingChanged && !cancelledCard ? 'bg-rose-100' : 'bg-slate-50/60'} ${canOpenBox && !cancelledCard ? 'cursor-pointer hover:bg-slate-200/70' : ''}`}
+                      title={cancelledCard ? '주문이 모두 취소된 업체 — 박스 할당이 필요 없습니다' : canOpenBox ? (row.packingChanged ? '주문이 바뀌었습니다 — 눌러서 박스 할당을 다시 확인하세요' : '누르면 이 업체의 박스 할당을 고칩니다') : row.packingChanged ? '주문이 바뀌었습니다 — 박스 할당에서 박스 구성을 다시 확인하세요' : undefined}
+                      {...(canOpenBox && !cancelledCard
+                        ? {
+                            role: 'button',
+                            tabIndex: 0,
+                            onClick: () => setBoxModal({ dailyBusinessId: row.dailyBusinessId, title: row.businessName }),
+                            onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setBoxModal({ dailyBusinessId: row.dailyBusinessId, title: row.businessName })),
+                          }
+                        : {})}
+                    >
+                      <span className={`font-bold tabular-nums text-xs leading-none ${row.totalBoxes == null || cancelledCard ? 'text-slate-300' : row.packingChanged ? 'text-rose-700' : 'text-slate-700'}`} title="박스 할당에서 정한 박스 수">{cancelledCard ? '-' : (row.totalBoxes ?? '-')}</span>
+                      {row.packingChanged && !cancelledCard && <TriangleAlert className="w-3 h-3 shrink-0 text-rose-600" strokeWidth={2.5} aria-label="박스 재확인 필요" />}
                       {row.mergeGroups.length > 0 && <span className="rounded border border-emerald-300 bg-emerald-50 px-1 text-[10px] leading-[10px] font-bold text-emerald-800" title={`합포장: ${row.mergeGroups.map((g) => g.join('·') + '번').join(', ')}`} aria-label="합포장">합</span>}
                     </div>
                     {Array.from({ length: sepSlotCount }).map((_, slotIndex) => {
