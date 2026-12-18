@@ -62,7 +62,7 @@ const newElement = (type: LabelElementType, t: LabelTemplate): LabelElement => {
   return { id, type: 'text', text: '문구', x: 5, y: 5, w: 40, h: 8, fontSize: 14, bold: false, align: 'left' };
 };
 
-export function LabelsClient({ initialDesigns, initialActiveId, company, contact, initialMarginMm, initialRotate, initialConfirmMode }: { initialDesigns: LabelDesign[]; initialActiveId: string | null; company: string; contact: string; initialMarginMm: number; initialRotate: boolean; initialConfirmMode: LabelConfirmMode }) {
+export function LabelsClient({ initialDesigns, initialActiveId, company, contact, initialMarginMm, initialRotate, initialConfirmMode, tabs }: { initialDesigns: LabelDesign[]; initialActiveId: string | null; company: string; contact: string; initialMarginMm: number; initialRotate: boolean; initialConfirmMode: LabelConfirmMode; tabs: React.ReactNode }) {
   const canEdit = useCan()('labels:edit');
   // 디자인 보관함: 저장된 디자인 목록, 사용 중(출력에 쓰는) 디자인, 지금 편집 중인 디자인
   const [designs, setDesigns] = useState(initialDesigns);
@@ -297,6 +297,7 @@ export function LabelsClient({ initialDesigns, initialActiveId, company, contact
   return (
     <div className="lb-root">
       <AdminHeader icon={<Barcode size={20} />} title="라벨 설정" sub="라벨 디자인을 여러 개 저장해 두고, 그중 사용 중으로 고른 디자인으로 박스 라벨을 출력합니다. 항목을 끌어서 옮기고 모서리를 끌어 크기를 바꿉니다. 접는선을 넣으면 뚜껑 모서리에 감아 붙이는 라벨, 빼면 윗면 전용 라벨입니다." />
+      {tabs}
 
       <div className="ak-toolbar lb-designs">
         {current && (

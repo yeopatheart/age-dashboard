@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  DEFAULT_LABEL_SPEC,
   buildTsplImageJob,
   buildTsplTextJob,
   encodeRawCommand,
@@ -18,7 +17,8 @@ import {
   type BtDevice,
   type FoundCharacteristic,
 } from '@/lib/weighing/web-bluetooth';
-import { drawTestLabel, formatMeasuredAt, loadLabelFont } from '@/lib/weighing/label-canvas';
+import { drawFishLabel, formatMeasuredAt, loadLabelFont } from '@/lib/weighing/label-canvas';
+import { printDirection, type WeighLabelSettings } from '@/lib/weighing/label-settings';
 
 // 프린터 시험 페이지: 블루투스 프린터(XP-D4604B)에 웹에서 직접 출력되는지 확인한다.
 // 결과(기록)를 복사해서 개발자에게 보내면, 어떤 통로·명령으로 출력할지 확정한다.
@@ -42,7 +42,7 @@ const outline = `${btn} border-2 border-[#003057] bg-white text-[#003057]`;
 const field = 'min-h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-base';
 const card = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
 
-export function DeviceTestClient() {
+export function DeviceTestClient({ label }: { label: WeighLabelSettings }) {
   // 서버에서는 알 수 없어서 null, 브라우저에서 확인한다(화면이 어긋나지 않게 useSyncExternalStore).
   const supported = useSyncExternalStore(subscribeNothing, () => getBluetooth() !== null, () => null);
 
@@ -53,9 +53,9 @@ export function DeviceTestClient() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [extraUuids, setExtraUuids] = useState('');
-  const [spec, setSpec] = useState<LabelSpec>(DEFAULT_LABEL_SPEC);
-  const [invert, setInvert] = useState(false);
-  const [direction, setDirection] = useState<0 | 1>(1);
+  const [spec, setSpec] = useState<LabelSpec>({ widthMm: label.widthMm, heightMm: label.heightMm, dpi: label.dpi, gapMm: label.gapMm });
+  const [invert, setInvert] = useState(label.invert);
+  const [direction, setDirection] = useState<0 | 1>(printDirection(label));
   const [chunkSize, setChunkSize] = useState(100);
   const [delayMs, setDelayMs] = useState(10);
   const [raw, setRaw] = useState('');
@@ -78,12 +78,12 @@ export function DeviceTestClient() {
     void (async () => {
       await loadLabelFont(SAMPLE_TEXT);
       if (cancelled || !canvasRef.current) return;
-      drawTestLabel(canvasRef.current, spec, { ...SAMPLE, measuredAt: new Date() });
+      drawFishLabel(canvasRef.current, { ...label, ...spec }, { ...SAMPLE, measuredAt: new Date() });
     })();
     return () => {
       cancelled = true;
     };
-  }, [spec, specOk]);
+  }, [label, spec, specOk]);
 
   const attach = async (dev: BtDevice) => {
     if (!dev.gatt) throw new Error('이 기기는 블루투스 연결(GATT)을 쓸 수 없어요');
@@ -171,7 +171,7 @@ export function DeviceTestClient() {
   const printImage = async () => {
     await loadLabelFont(SAMPLE_TEXT);
     const canvas = document.createElement('canvas');
-    const { width, height } = drawTestLabel(canvas, spec, { ...SAMPLE, measuredAt: new Date() });
+    const { width, height } = drawFishLabel(canvas, { ...label, ...spec }, { ...SAMPLE, measuredAt: new Date() });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const bitmap = packBitmap(ctx.getImageData(0, 0, width, height).data, width, height, { invert });
