@@ -9,6 +9,9 @@ import { createContext, useContext, type ReactNode } from 'react';
 // 머리줄의 설정 버튼이 가는 곳. 설정 메뉴 권한이 없는 계정(계량대 전용 계정)은 null이라 버튼이 안 보인다.
 export const PadSettingsContext = createContext<string | null>(null);
 
+// 저장하지 않는 연습 상태의 이름("시험 중" · "연습 · 지난 날짜" · "DB 업데이트 필요"). 오늘 주문을 저장하는 중이면 null이다.
+export const PadModeContext = createContext<string | null>('시험 중');
+
 export const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 
 // 상품 칸 왼쪽 띠 색. 상품 이름에서 정해서 항상 같은 색이 나온다(칠판의 상품 색과는 별개).
@@ -33,6 +36,7 @@ const ICON_BTN = 'inline-flex h-[52px] w-[52px] flex-none items-center justify-c
 
 export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: TopProps) {
   const settingsHref = useContext(PadSettingsContext);
+  const modeLabel = useContext(PadModeContext);
   return (
     <div className="flex h-[72px] items-center gap-[10px] bg-[#003057] px-7 text-white">
       {onBack && (
@@ -56,9 +60,11 @@ export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: 
       </div>
       {extra && <div className="ml-4 flex min-w-0 items-center gap-2">{extra}</div>}
       <div className="flex-1" />
-      <span className="inline-flex h-[52px] flex-none items-center whitespace-nowrap rounded-full bg-[#fef3c7] px-4 pb-[.12em] text-[20px] font-bold leading-none text-[#92400e]">
-        시험 중
-      </span>
+      {modeLabel && (
+        <span className="inline-flex h-[52px] flex-none items-center whitespace-nowrap rounded-full bg-[#fef3c7] px-4 pb-[.12em] text-[20px] font-bold leading-none text-[#92400e]">
+          {modeLabel}
+        </span>
+      )}
       {scaleConnected ? (
         <span role="img" aria-label="저울 연결됨" title="저울 연결됨" className="relative inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl bg-white/10 text-white">
           <Weight size={30} strokeWidth={2.2} />
@@ -88,6 +94,7 @@ export function PadBody({ children, className = '' }: { children: ReactNode; cla
 }
 
 export function HelpSheet({ onClose }: { onClose: () => void }) {
+  const modeLabel = useContext(PadModeContext);
   const rows: [string, string][] = [
     ['1', '상품을 고르고, 생선을 저울에 올려요'],
     ['2', '화면에 나온 박스에 넣고, 저울에서 내려요'],
@@ -106,7 +113,11 @@ export function HelpSheet({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
-        <div className="rounded-2xl bg-[#fef3c7] px-5 py-3 text-[26px] font-bold text-[#92400e]">지금은 시험 중이라 담아도 저장되지 않아요</div>
+        {modeLabel ? (
+          <div className="rounded-2xl bg-[#fef3c7] px-5 py-3 text-[26px] font-bold text-[#92400e]">지금은 {modeLabel} 상태라 담아도 저장되지 않아요</div>
+        ) : (
+          <div className="rounded-2xl bg-[#dcfce7] px-5 py-3 text-[26px] font-bold text-[#166534]">직접 입력한 무게는 담으면 바로 저장돼요</div>
+        )}
         <div className="flex flex-wrap gap-3 text-[24px] font-bold">
           <span className="rounded-full bg-[#dcfce7] px-5 pb-[calc(.5rem+.12em)] pt-2 text-[#166534]">초록 · 저장됐어요</span>
           <span className="rounded-full bg-[#fef3c7] px-5 pb-[calc(.5rem+.12em)] pt-2 text-[#92400e]">노랑 · 확인해 주세요</span>

@@ -10,7 +10,7 @@ function line(id: string, dailyId: string, quantity: number, boxes: number[], si
 function tile(lines: WeighLine[]): ProductTile {
   return { key: '활전갱이|mi', name: '활전갱이', unit: 'mi', lines };
 }
-function rec(itemId: string, id = 1): WeighRecord {
+function rec(itemId: string, id = '1'): WeighRecord {
   return { id, itemId, grams: 1000, boxNo: 1, manual: false };
 }
 
@@ -18,11 +18,11 @@ test('left quantity and progress follow saved weighings', () => {
   const t = tile([line('a', 'A', 10, [1]), line('b', 'B', 8, [1, 2])]);
   assert.equal(leftOf(t, []), 18);
   assert.equal(leftOf(t, [rec('a')]), 8);
-  assert.equal(leftOf(t, [rec('a'), rec('b', 2)]), 4); // b는 박스 2개 중 1번만 담음
+  assert.equal(leftOf(t, [rec('a'), rec('b', '2')]), 4); // b는 박스 2개 중 1번만 담음
   assert.equal(progressPct(t, [rec('a')]), 50);
   assert.equal(customersLeft(t, [rec('a')]), 1);
-  assert.equal(isTileDone(t, [rec('a'), rec('b', 2)]), false);
-  assert.equal(isTileDone(t, [rec('a'), rec('b', 2), rec('b', 3)]), true);
+  assert.equal(isTileDone(t, [rec('a'), rec('b', '2')]), false);
+  assert.equal(isTileDone(t, [rec('a'), rec('b', '2'), rec('b', '3')]), true);
 });
 
 test('kg tile left is the whole order in grams until it is weighed', () => {

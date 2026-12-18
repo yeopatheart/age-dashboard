@@ -34,6 +34,7 @@ const MIGRATION_OF_TABLE: Record<string, string> = {
   product_highlight_colors: '0078_product_highlight_colors.sql',
   packing_assign_history: '0080_packing_assign_history.sql',
   box_stock_events: '0081_box_stock.sql',
+  weighings: '0084_weighings.sql', // 계량대 패드 무게 기록
 };
 
 // 오류가 "테이블 없음"이면 그 테이블 이름(못 읽으면 'unknown'), 아니면 null.
