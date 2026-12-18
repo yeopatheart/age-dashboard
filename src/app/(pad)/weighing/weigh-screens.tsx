@@ -102,12 +102,13 @@ function lineItem(line: WeighLine, records: WeighRecord[], fit: Fit | null): Cus
 }
 
 // ───────── 2. 저울 대기 ─────────
-export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, onBack, onHelp }: {
+export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, onManual, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   scaleConnected: boolean;
   weightG: number;
   zeroCheck: boolean; // 영점 확인이 필요한 가벼운 무게
+  onManual: () => void; // 저울을 못 쓸 때 무게를 손으로 입력
   onBack: () => void;
   onHelp: () => void;
 }) {
@@ -131,6 +132,13 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
                 <br />
                 연결되면 저절로 이어져요
               </div>
+              <button
+                type="button"
+                onClick={onManual}
+                className="flex h-[96px] items-center justify-center rounded-3xl bg-[#f59e0b] px-12 pb-[.12em] text-[38px] font-black leading-none text-[#1a1a2e]"
+              >
+                무게를 직접 입력할게요
+              </button>
             </>
           ) : (
             <>
@@ -162,6 +170,13 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
               ) : (
                 <div className="text-[26px] text-slate-600">생선을 올리면 무게를 보고 넣을 고객을 알려 드려요</div>
               )}
+              <button
+                type="button"
+                onClick={onManual}
+                className="flex h-[72px] items-center justify-center rounded-2xl border-[3px] border-slate-400 bg-white px-10 pb-[.12em] text-[28px] font-bold leading-none text-slate-700"
+              >
+                저울이 안 될 때 · 무게 직접 입력
+              </button>
             </>
           )}
         </div>
@@ -171,17 +186,20 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
 }
 
 // ───────── 3·4. 재는 중 → 넣을 곳 추천 ─────────
-export function WeighScreen({ tile, records, phase, weightG, ranked, chosen, finished, scaleConnected, onPick, onConfirm, onBack, onHelp }: {
+export function WeighScreen({ tile, records, phase, weightG, manual, ranked, chosen, finished, scaleConnected, onPick, onConfirm, onManual, onCancelManual, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   phase: 'measuring' | 'rec';
   weightG: number;
+  manual: boolean; // 손으로 입력한 무게인지
   ranked: RankedLine[];
   chosen: RankedLine | null;
   finished: WeighLine[]; // 이미 다 담은 줄(회색으로 보여 준다)
   scaleConnected: boolean;
   onPick: (itemId: string) => void;
   onConfirm: () => void;
+  onManual: () => void; // 무게 직접 입력(새로 입력하거나 고친다)
+  onCancelManual: () => void; // 손으로 넣은 무게를 지우고 저울로 돌아간다
   onBack: () => void;
   onHelp: () => void;
 }) {
@@ -202,7 +220,7 @@ export function WeighScreen({ tile, records, phase, weightG, ranked, chosen, fin
   ];
 
   const weightText = fmt(weightG);
-  const weightFont = fitFontPx(`${weightText}g`, 426, topH >= 380 ? 150 : topH >= 330 ? 130 : 108, 56);
+  const weightFont = fitFontPx(`${weightText}g`, 426, topH >= 380 ? 124 : topH >= 330 ? 108 : 88, 56);
   const cardW = 1284 - 480 - 24; // 오른쪽 카드 폭
   const textW = cardW - 8 - 48 - boxSize - 24;
 
@@ -225,23 +243,39 @@ export function WeighScreen({ tile, records, phase, weightG, ranked, chosen, fin
       <PadTop title={`${tile.name}${chosen && !measuring ? ` · ${chosen.line.customer}` : ''}`} color={color} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
       <PadBody className="flex flex-col gap-6">
         <div className="flex flex-none gap-6" style={{ height: topH }}>
-          <div className="flex w-[480px] flex-none flex-col justify-center gap-[18px] rounded-3xl border-[3px] border-slate-200 bg-white p-6">
+          <div className="flex w-[480px] flex-none flex-col justify-center gap-[14px] rounded-3xl border-[3px] border-slate-200 bg-white p-6">
             <div className="flex items-center justify-between gap-[10px]">
               <span className="text-[24px] text-slate-500">무게</span>
-              <span className={`inline-flex items-center rounded-full px-4 pb-[calc(.25rem+.12em)] pt-1 text-[22px] font-bold ${measuring ? 'bg-slate-100 text-slate-500' : 'bg-[#dcfce7] text-[#166534]'}`}>
-                {measuring ? '재는 중…' : '✓ 안정됨'}
+              <span
+                className={`inline-flex items-center rounded-full px-4 pb-[calc(.25rem+.12em)] pt-1 text-[22px] font-bold ${manual ? 'bg-[#fef3c7] text-[#92400e]' : measuring ? 'bg-slate-100 text-slate-500' : 'bg-[#dcfce7] text-[#166534]'}`}
+              >
+                {manual ? '✎ 직접 입력' : measuring ? '재는 중…' : '✓ 안정됨'}
               </span>
             </div>
             <div className="whitespace-nowrap font-black leading-none tabular-nums" style={{ fontSize: weightFont }}>
               {weightText}
               <small className="ml-[10px] font-bold text-slate-700" style={{ fontSize: weightFont * 0.36 }}>g</small>
             </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={onManual}
+                className={`flex h-[56px] flex-1 items-center justify-center whitespace-nowrap rounded-xl border-[3px] bg-white pb-[.12em] text-[22px] font-bold leading-none ${manual ? 'border-[#003057] text-[#003057]' : 'border-slate-400 text-slate-700'}`}
+              >
+                {manual ? '무게 고치기' : '무게 직접 입력'}
+              </button>
+              {manual && (
+                <button type="button" onClick={onCancelManual} className="flex h-[56px] flex-1 items-center justify-center whitespace-nowrap rounded-xl border-[3px] border-slate-400 bg-white pb-[.12em] text-[22px] font-bold leading-none text-slate-700">
+                  입력 취소
+                </button>
+              )}
+            </div>
           </div>
           <div
             className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[14px] rounded-[26px] border-4 px-6 py-5 ${measuring ? 'border-slate-300 bg-slate-100' : warn ? 'border-[#f59e0b] bg-[#fffbeb]' : 'border-[#003057] bg-[#e8eef4]'}`}
           >
             <div className={`flex-none text-[24px] font-bold leading-tight ${measuring ? 'text-slate-500' : warn ? 'text-[#b45309]' : 'text-[#003057]'}`}>
-              {measuring ? '무게를 재는 중이에요' : warn ? '⚠ 요구와 달라요 · 이 고객이 아니면 아래에서 바꾸세요' : '박스에 넣고 저울에서 내리세요'}
+              {measuring ? '무게를 재는 중이에요' : warn ? '⚠ 요구와 달라요 · 이 고객이 아니면 아래에서 바꾸세요' : manual ? '박스에 넣고 아래 담을게요를 눌러 주세요' : '박스에 넣고 저울에서 내리세요'}
             </div>
             <div className="flex min-h-0 flex-1 items-center gap-6">
               <div
@@ -308,7 +342,7 @@ export function PlacedScreen({ tile, line, record, undoSeconds, onUndo }: {
     <div className="absolute inset-0 z-30 flex flex-col bg-[#16a34a] text-white">
       <style>{'@keyframes pad-undo-timer{from{transform:scaleX(1)}to{transform:scaleX(0)}}'}</style>
       <div className="flex h-[104px] flex-none items-center justify-center gap-5 bg-[#14532d] text-[50px] font-black leading-none">
-        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#4ade80] text-[42px] text-[#14532d]">✓</span>
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#4ade80] pb-[.1em] text-[42px] leading-none text-[#14532d]">✓</span>
         담았어요
         <small className="ml-2 text-[34px] font-bold text-[#bbf7d0]">{tile.name}</small>
       </div>
@@ -325,7 +359,10 @@ export function PlacedScreen({ tile, line, record, undoSeconds, onUndo }: {
             <span className="flex h-[84px] items-center rounded-[18px] bg-[#14532d] px-[26px] pb-[.08em] text-[38px] font-bold leading-none">{tile.name} {progress}</span>
             <span className="flex h-[84px] items-center rounded-[18px] bg-white px-[26px] pb-[.08em] text-[50px] font-black leading-none text-[#14532d]">{fmt(record.grams)}g</span>
           </div>
-          <div className="self-start rounded-[14px] bg-[#fef3c7] px-5 py-2 text-[30px] font-bold leading-[1.3] text-[#92400e]">시험 중이라 저장되지 않았어요</div>
+          <div className="self-start rounded-[14px] bg-[#fef3c7] px-5 py-2 text-[30px] font-bold leading-[1.3] text-[#92400e]">
+            {record.manual && <div>✎ 직접 입력한 무게예요</div>}
+            <div>시험 중이라 저장되지 않았어요</div>
+          </div>
         </div>
       </div>
       <div className="flex h-[112px] flex-none items-center justify-center">

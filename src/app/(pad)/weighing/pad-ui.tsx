@@ -20,10 +20,11 @@ interface TopProps {
   onBack?: () => void;
   scaleConnected: boolean;
   onHelp: () => void;
+  extra?: ReactNode; // 제목 바로 옆에 놓는 것(상품 고르기의 쪽 버튼)
 }
 
 // 머리줄: 평소엔 점만, 문제가 생기면 글자로 알린다. 높이 72px, 안의 버튼은 모두 52px.
-export function PadTop({ title, color, onBack, scaleConnected, onHelp }: TopProps) {
+export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: TopProps) {
   return (
     <div className="flex h-[72px] items-center gap-[10px] bg-[#003057] px-7 text-white">
       {onBack && (
@@ -45,9 +46,10 @@ export function PadTop({ title, color, onBack, scaleConnected, onHelp }: TopProp
           '상품 고르기'
         )}
       </div>
+      {extra && <div className="ml-4 flex min-w-0 items-center gap-2">{extra}</div>}
       <div className="flex-1" />
       <span className="inline-flex h-[52px] flex-none items-center whitespace-nowrap rounded-full bg-[#fef3c7] px-4 pb-[.12em] text-[20px] font-bold leading-none text-[#92400e]">
-        시험 중 · 저장 안 돼요
+        시험 중
       </span>
       {scaleConnected ? (
         <span className="inline-flex h-[52px] flex-none items-center gap-2 whitespace-nowrap rounded-full bg-white/10 px-[14px] pb-[.12em] text-[20px] leading-none">
@@ -81,6 +83,7 @@ export function HelpSheet({ onClose }: { onClose: () => void }) {
     ['1', '상품을 고르고, 생선을 저울에 올려요'],
     ['2', '화면에 나온 박스에 넣고, 저울에서 내려요'],
     ['3', '잘못 담았으면 10초 안에 [되돌리기]를 눌러요'],
+    ['4', '저울이 안 되면 [무게 직접 입력]을 눌러 무게를 적어요'],
   ];
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55">
@@ -89,17 +92,18 @@ export function HelpSheet({ onClose }: { onClose: () => void }) {
         <div className="flex flex-col gap-4">
           {rows.map(([no, text]) => (
             <div key={no} className="flex items-center gap-5 text-[30px] font-bold">
-              <span className="flex h-14 w-14 flex-none items-center justify-center rounded-full bg-[#003057] text-[32px] leading-none text-white">{no}</span>
+              <span className="flex h-14 w-14 flex-none items-center justify-center rounded-full bg-[#003057] pb-[.12em] text-[32px] leading-none text-white">{no}</span>
               {text}
             </div>
           ))}
         </div>
+        <div className="rounded-2xl bg-[#fef3c7] px-5 py-3 text-[26px] font-bold text-[#92400e]">지금은 시험 중이라 담아도 저장되지 않아요</div>
         <div className="flex flex-wrap gap-3 text-[24px] font-bold">
-          <span className="rounded-full bg-[#dcfce7] px-5 py-2 text-[#166534]">초록 · 저장됐어요</span>
-          <span className="rounded-full bg-[#fef3c7] px-5 py-2 text-[#92400e]">노랑 · 확인해 주세요</span>
-          <span className="rounded-full bg-[#fee2e2] px-5 py-2 text-[#991b1b]">빨강 · 멈췄어요</span>
+          <span className="rounded-full bg-[#dcfce7] px-5 pb-[calc(.5rem+.12em)] pt-2 text-[#166534]">초록 · 저장됐어요</span>
+          <span className="rounded-full bg-[#fef3c7] px-5 pb-[calc(.5rem+.12em)] pt-2 text-[#92400e]">노랑 · 확인해 주세요</span>
+          <span className="rounded-full bg-[#fee2e2] px-5 pb-[calc(.5rem+.12em)] pt-2 text-[#991b1b]">빨강 · 멈췄어요</span>
         </div>
-        <button type="button" onClick={onClose} className="flex h-[88px] items-center justify-center rounded-3xl bg-[#003057] text-[36px] font-black text-white">
+        <button type="button" onClick={onClose} className="flex h-[88px] items-center justify-center rounded-3xl bg-[#003057] pb-[.12em] text-[36px] font-black leading-none text-white">
           알겠어요
         </button>
       </div>

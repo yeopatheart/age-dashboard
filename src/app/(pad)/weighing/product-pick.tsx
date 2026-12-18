@@ -8,21 +8,55 @@ import { fmt, PadBody, productColor } from './pad-ui';
 const AREA_W = 1284; // 1340 - 좌우 여백 28×2
 const GAP = 12;
 
-interface Props {
+interface PagerProps {
   ordered: ProductTile[]; // 보여 줄 순서대로 정렬된 전체 상품 칸
   records: WeighRecord[];
   page: number;
   onPage: (page: number) => void;
+}
+
+// 쪽 버튼: 머리줄 제목 옆에 놓는다. 쪽마다 "남음 N"(안 끝난 상품 수)을 같이 보여 줘서 다른 쪽의 할 일이 숨지 않는다. 쪽이 하나면 아무것도 그리지 않는다.
+export function PagerButtons({ ordered, records, page, onPage }: PagerProps) {
+  const pages = paginate(ordered, TILES_PER_PAGE);
+  if (pages.length < 2) return null;
+  const current = Math.min(page, pages.length - 1);
+  const compact = pages.length > 5; // 쪽이 많으면 "남음" 글자를 빼고 숫자만 보여 머리줄에 맞춘다
+  return (
+    <>
+      {pages.map((list, index) => {
+        const remain = list.filter((t) => !isTileDone(t, records)).length;
+        const on = index === current;
+        return (
+          <button
+            key={index}
+            type="button"
+            onClick={() => onPage(index)}
+            className={`flex h-[52px] flex-none items-center gap-2 whitespace-nowrap rounded-xl border-2 px-3 pb-[.12em] text-[24px] font-black leading-none ${on ? 'border-white bg-white text-[#003057]' : 'border-white/55 text-white'}`}
+          >
+            {index + 1}쪽
+            <span className={`flex h-[34px] items-center rounded-full px-3 pb-[.1em] text-[18px] font-bold ${remain === 0 ? 'bg-white/25 text-white' : 'bg-[#fef3c7] text-[#92400e]'}`}>
+              {remain === 0 ? '끝' : compact ? remain : `남음 ${remain}`}
+            </span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+interface Props {
+  ordered: ProductTile[];
+  records: WeighRecord[];
+  page: number;
   onOpen: (tile: ProductTile) => void;
 }
 
 // 상품 고르기: 한 화면에 TILES_PER_PAGE개, 넘으면 쪽으로 나눈다. 안 끝난 상품이 앞이라 1쪽에 할 일이 모인다.
-export function ProductPick({ ordered, records, page, onPage, onOpen }: Props) {
+export function ProductPick({ ordered, records, page, onOpen }: Props) {
   const pages = paginate(ordered, TILES_PER_PAGE);
   const current = Math.min(page, Math.max(0, pages.length - 1));
   const tiles = pages[current] ?? [];
-  const hasPager = pages.length > 1;
-  const gridH = 672 - (hasPager ? 88 : 0);
+  const gridH = 680; // 머리줄(72) 아래 전부. 쪽 버튼은 머리줄에 있어서 카드가 이 높이를 다 쓴다.
   // 칸이 적어도 너무 커지지 않게 최소 12칸 기준으로 배치한다.
   const g = gridLayout(Math.max(tiles.length, 12), AREA_W, gridH, GAP, 1.5);
   const nameMax = Math.min(46, Math.floor((g.cellH - 6 - 24 - 10 - 12) / 2.465));
@@ -30,9 +64,9 @@ export function ProductPick({ ordered, records, page, onPage, onOpen }: Props) {
   const innerW = g.cellW - 6 - 12 - 12 - 12; // 테두리·띠·안쪽 여백
 
   return (
-    <PadBody className="flex flex-col gap-[14px] !p-6">
+    <PadBody className="!p-6">
       <div
-        className="grid min-h-0 flex-1"
+        className="grid h-full"
         style={{ gap: GAP, gridTemplateColumns: `repeat(${g.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${g.rows}, minmax(0, 1fr))` }}
       >
         {tiles.map((tile) => {
@@ -66,28 +100,6 @@ export function ProductPick({ ordered, records, page, onPage, onOpen }: Props) {
           );
         })}
       </div>
-      {hasPager && (
-        <div className="flex h-[74px] flex-none items-center gap-3">
-          <span className="mr-3 text-[22px] text-slate-500">전체 {ordered.length}개</span>
-          {pages.map((list, index) => {
-            const remain = list.filter((t) => !isTileDone(t, records)).length;
-            const on = index === current;
-            return (
-              <button
-                key={index}
-                type="button"
-                onClick={() => onPage(index)}
-                className={`flex h-[74px] min-w-[190px] items-center justify-center gap-3 rounded-2xl border-[3px] border-[#003057] px-6 text-[28px] font-black leading-none ${on ? 'bg-[#003057] text-white' : 'bg-white text-[#003057]'}`}
-              >
-                {index + 1}쪽
-                <span className={`rounded-full px-3 py-1 text-[20px] font-bold ${remain === 0 ? 'bg-slate-200 text-slate-600' : on ? 'bg-white text-[#003057]' : 'bg-[#fef3c7] text-[#92400e]'}`}>
-                  {remain === 0 ? '다 끝남' : `남은 ${remain}개`}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
     </PadBody>
   );
 }

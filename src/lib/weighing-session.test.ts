@@ -11,7 +11,7 @@ function tile(lines: WeighLine[]): ProductTile {
   return { key: '활전갱이|mi', name: '활전갱이', unit: 'mi', lines };
 }
 function rec(itemId: string, id = 1): WeighRecord {
-  return { id, itemId, grams: 1000, boxNo: 1 };
+  return { id, itemId, grams: 1000, boxNo: 1, manual: false };
 }
 
 test('left quantity and progress follow saved weighings', () => {

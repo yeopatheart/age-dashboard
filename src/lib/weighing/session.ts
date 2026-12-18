@@ -8,6 +8,7 @@ export interface WeighRecord {
   itemId: string;
   grams: number;
   boxNo: number; // 담은 박스 번호(모르면 0)
+  manual: boolean; // 저울 값이 아니라 손으로 넣은 무게
 }
 
 export const savesOf = (records: WeighRecord[], itemId: string): number => records.filter((r) => r.itemId === itemId).length;
