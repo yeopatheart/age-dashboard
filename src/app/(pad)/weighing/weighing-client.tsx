@@ -5,28 +5,38 @@ import { fakeWeightG } from '@/lib/weighing/fake-weight';
 import { useFakeScale, ZERO_CHECK_G } from '@/lib/weighing/fake-scale';
 import { groupTiles, orderTiles, type ProductTile, type WeighLine } from '@/lib/weighing/lines';
 import { boxNoOf, isLineDone, isTileDone, openLines, rankLines, savesOf, type WeighRecord } from '@/lib/weighing/session';
+import { shouldPersist } from '@/lib/weighing/store';
+import { saveWeighing, voidWeighing } from './actions';
 import { PadStage } from './pad-stage';
 import { PadTools } from './pad-tools';
-import { HelpSheet, PadSettingsContext, PadTop } from './pad-ui';
+import { HelpSheet, PadModeContext, PadSettingsContext, PadTop } from './pad-ui';
 import { PagerButtons, ProductPick } from './product-pick';
-import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen } from './weigh-screens';
+import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen, type SaveState } from './weigh-screens';
 import { WeightPad } from './weight-pad';
 
-type Screen = { name: 'pick' } | { name: 'wait'; key: string } | { name: 'placed'; key: string; recordId: number; afterDone: boolean } | { name: 'done'; key: string };
+type Screen = { name: 'pick' } | { name: 'wait'; key: string } | { name: 'placed'; key: string; recordId: string; afterDone: boolean } | { name: 'done'; key: string };
 
-// 계량대 패드 본체. 저장(DB)은 아직 없어서 담은 기록은 이 화면 안에서만 들고 있다(새로고침하면 사라진다).
-export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; settingsHref: string | null }) {
+// 화면 맨 위에 보이는 연습 상태 이름(오늘 주문을 저장하는 중이면 없다).
+const MODE_LABEL = { live: null, past: '연습 · 지난 날짜', missing: 'DB 업데이트 필요' } as const;
+
+type SaveMap = Record<string, 'saving' | 'saved' | 'failed'>;
+
+// 계량대 패드 본체. 오늘 주문에서 직접 입력한 무게는 담는 순간 서버에 저장하고(되돌리기도 서버에 반영), 가짜 저울 무게와 지난 날짜는 이 화면 안에서만 들고 있다.
+// 저장은 뒤에서 순서대로 보낸다: 화면은 기다리지 않고, 실패한 건은 "저장 안 됨" 띠에 남겨 다시 저장할 수 있다.
+export function WeighingClient({ lines, initialRecords, mode, settingsHref }: { lines: WeighLine[]; initialRecords: WeighRecord[]; mode: 'live' | 'past' | 'missing'; settingsHref: string | null }) {
+  const live = mode === 'live';
   const scale = useFakeScale();
   const [screen, setScreen] = useState<Screen>({ name: 'pick' });
   const [page, setPage] = useState(0);
-  const [records, setRecords] = useState<WeighRecord[]>([]);
+  const [records, setRecords] = useState<WeighRecord[]>(initialRecords);
+  const [saveMap, setSaveMap] = useState<SaveMap>(() => Object.fromEntries(initialRecords.map((r) => [r.id, 'saved' as const])));
   const [pickId, setPickId] = useState<string | null>(null); // 추천 대신 직접 고른 고객
   const [manualG, setManualG] = useState<number | null>(null); // 저울 대신 손으로 넣은 무게
   const [padOpen, setPadOpen] = useState(false); // 무게 입력 숫자 패드
   const [undoSeconds, setUndoSeconds] = useState(10);
   const [helpOpen, setHelpOpen] = useState(false);
   const [toast, setToast] = useState('');
-  const nextId = useRef(1);
+  const saveChain = useRef<Promise<void>>(Promise.resolve()); // 서버 요청을 순서대로 보낸다(담고 곧바로 되돌려도 저장이 먼저 간다)
   const placedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -46,6 +56,28 @@ export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; se
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(''), 2200);
   };
+  const enqueue = (task: () => Promise<void>) => {
+    saveChain.current = saveChain.current.then(task).catch(() => undefined);
+  };
+  // 한 건을 서버에 저장한다. 실패하면 'failed'로 남겨 다시 저장할 수 있게 한다(화면의 기록은 그대로 둔다).
+  const persist = (record: WeighRecord) => {
+    setSaveMap((map) => ({ ...map, [record.id]: 'saving' }));
+    enqueue(async () => {
+      const result = await saveWeighing({ id: record.id, orderItemId: record.itemId, grams: record.grams, boxNo: record.boxNo, manual: record.manual }).catch(() => ({ error: '인터넷이 끊겼어요' }));
+      setSaveMap((map) => (record.id in map ? { ...map, [record.id]: result.error ? 'failed' : 'saved' } : map)); // 그 사이 되돌렸으면 건드리지 않는다
+      if (result.error) showToast(result.error);
+    });
+  };
+  const failed = records.filter((r) => saveMap[r.id] === 'failed');
+  const retryFailed = () => failed.forEach(persist);
+  const failedCount = failed.length;
+  // 저장 못 한 기록이 있는데 창을 닫거나 새로고침하면 사라지므로 한 번 묻는다.
+  useEffect(() => {
+    if (failedCount === 0) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [failedCount]);
   const clearPlacedTimer = () => {
     if (placedTimer.current) clearTimeout(placedTimer.current);
     placedTimer.current = null;
@@ -84,7 +116,8 @@ export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; se
   const save = (line: WeighLine, grams: number) => {
     if (screen.name !== 'wait') return;
     const saves = savesOf(records, line.itemId);
-    const record: WeighRecord = { id: nextId.current++, itemId: line.itemId, grams, boxNo: boxNoOf(line, saves) ?? 0, manual };
+    const record: WeighRecord = { id: crypto.randomUUID(), itemId: line.itemId, grams, boxNo: boxNoOf(line, saves) ?? 0, manual };
+    if (shouldPersist(live, manual)) persist(record);
     const nextRecords = [...records, record];
     const afterDone = openLines(tile as ProductTile, nextRecords).length === 0;
     setRecords(nextRecords);
@@ -119,6 +152,13 @@ export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; se
     clearPlacedTimer();
     const record = records.find((r) => r.id === screen.recordId);
     setRecords((list) => list.filter((r) => r.id !== screen.recordId));
+    if (record && record.id in saveMap) {
+      setSaveMap((map) => Object.fromEntries(Object.entries(map).filter(([id]) => id !== record.id)));
+      enqueue(async () => {
+        const result = await voidWeighing(record.id).catch(() => ({ error: '인터넷이 끊겼어요' }));
+        if (result.error) showToast(`되돌린 기록을 서버에 알리지 못했어요: ${result.error}`);
+      });
+    }
     if (record) {
       setPickId(record.itemId);
       if (record.manual) setManualG(record.grams); // 손으로 넣은 무게는 그 값을 그대로 되살린다
@@ -141,7 +181,7 @@ export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; se
   const reset = () => {
     clearPlacedTimer();
     scale.remove();
-    setRecords([]);
+    setRecords((list) => list.filter((r) => r.id in saveMap)); // 저장한 기록은 서버에 남아 있으므로 지우지 않고, 시험 기록만 지운다
     setManualG(null);
     setPadOpen(false);
     setPickId(null);
@@ -166,7 +206,7 @@ export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; se
   } else if (screen.name === 'placed') {
     const record = records.find((r) => r.id === screen.recordId);
     const line = record ? lines.find((l) => l.itemId === record.itemId) : undefined;
-    view = record && line ? <PlacedScreen tile={tile} line={line} record={record} undoSeconds={undoSeconds} onUndo={undo} /> : null;
+    view = record && line ? <PlacedScreen tile={tile} line={line} record={record} saveState={(saveMap[record.id] ?? 'practice') as SaveState} undoSeconds={undoSeconds} onUndo={undo} /> : null;
   } else if (phase === 'idle') {
     view = (
       <WaitScreen
@@ -207,12 +247,22 @@ export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; se
 
   return (
     <PadSettingsContext.Provider value={settingsHref}>
+      <PadModeContext.Provider value={live ? null : MODE_LABEL[mode]}>
       <PadStage>
         {view}
+        {failedCount > 0 && (
+          <div className="absolute bottom-6 right-6 z-50 flex items-center gap-4 rounded-2xl bg-[#991b1b] py-3 pl-6 pr-3 text-[26px] font-bold text-white">
+            <span>저장 안 됨 {failedCount}건</span>
+            <button type="button" onClick={retryFailed} className="flex h-[56px] items-center rounded-xl bg-white px-6 text-[26px] font-black leading-none text-[#991b1b]">
+              다시 저장
+            </button>
+          </div>
+        )}
         {toast && <div className="absolute bottom-6 left-6 z-50 rounded-2xl bg-slate-900/90 px-6 py-4 text-[26px] font-bold text-white">{toast}</div>}
         {padOpen && tile && screen.name === 'wait' && <WeightPad productName={tile.name} onConfirm={enterManual} onClose={() => setPadOpen(false)} />}
         {helpOpen && <HelpSheet onClose={() => setHelpOpen(false)} />}
       </PadStage>
+      </PadModeContext.Provider>
       <PadTools
         scaleConnected={scale.connected}
         hasTile={!!tile && screen.name === 'wait'}

@@ -341,13 +341,25 @@ export function WeighScreen({ tile, records, phase, weightG, manual, ranked, cho
 }
 
 // ───────── 5. 담았어요 (초록 전체 화면) ─────────
-export function PlacedScreen({ tile, line, record, undoSeconds, onUndo }: {
+// 저장 상태: practice 시험 무게라 저장 안 함 · saving 보내는 중 · saved 저장됨 · failed 저장 못 함(다시 저장 가능)
+export type SaveState = 'practice' | 'saving' | 'saved' | 'failed';
+
+const SAVE_NOTICE: Record<SaveState, { text: string; className: string }> = {
+  practice: { text: '시험 무게라 저장되지 않았어요', className: 'bg-[#fef3c7] text-[#92400e]' },
+  saving: { text: '저장하는 중이에요…', className: 'bg-[#fef3c7] text-[#92400e]' },
+  saved: { text: '✓ 저장됐어요', className: 'bg-white/20 text-white' },
+  failed: { text: '저장 안 됨 · 화면 아래에서 다시 저장해 주세요', className: 'bg-[#fee2e2] text-[#991b1b]' },
+};
+
+export function PlacedScreen({ tile, line, record, saveState, undoSeconds, onUndo }: {
   tile: ProductTile;
   line: WeighLine;
   record: WeighRecord;
+  saveState: SaveState;
   undoSeconds: number;
   onUndo: () => void;
 }) {
+  const notice = SAVE_NOTICE[saveState];
   const need = needOf(line);
   const progress = need > 1 ? `${fmt(line.quantity / need)}미 · 박스 ${record.boxNo || '?'}/${need}` : `${fmt(line.quantity)}미`;
   const nameFont = fitFontPx(line.customer, 660, 100, 52);
@@ -372,9 +384,9 @@ export function PlacedScreen({ tile, line, record, undoSeconds, onUndo }: {
             <span className="flex h-[84px] items-center rounded-[18px] bg-[#14532d] px-[26px] pb-[.08em] text-[38px] font-bold leading-none">{tile.name} {progress}</span>
             <span className="flex h-[84px] items-center rounded-[18px] bg-white px-[26px] pb-[.08em] text-[50px] font-black leading-none text-[#14532d]">{fmt(record.grams)}g</span>
           </div>
-          <div className="self-start rounded-[14px] bg-[#fef3c7] px-5 py-2 text-[30px] font-bold leading-[1.3] text-[#92400e]">
+          <div className={`self-start rounded-[14px] px-5 py-2 text-[30px] font-bold leading-[1.3] ${notice.className}`}>
             {record.manual && <div>✎ 직접 입력한 무게예요</div>}
-            <div>시험 중이라 저장되지 않았어요</div>
+            <div>{notice.text}</div>
           </div>
         </div>
       </div>

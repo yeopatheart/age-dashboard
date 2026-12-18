@@ -2,9 +2,9 @@
 // 화면·DB 없이 돌아가는 순수 함수만 둔다(테스트: src/lib/weighing-session.test.ts).
 import type { ProductTile, SizeRange, WeighLine } from './lines';
 
-// 저울에서 한 번 담은 기록. 저장(PR 3) 전에는 화면 안에서만 들고 있다.
+// 저울에서 한 번 담은 기록. 오늘 주문의 직접 입력 무게는 weighings 표에 저장하고, 시험 무게는 화면 안에서만 들고 있다.
 export interface WeighRecord {
-  id: number;
+  id: string; // 패드 화면이 만든 uuid(저장한 기록도 같은 값)
   itemId: string;
   grams: number;
   boxNo: number; // 담은 박스 번호(모르면 0)
