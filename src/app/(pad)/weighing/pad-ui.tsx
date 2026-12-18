@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { CircleHelp, Settings, Unplug, Weight } from 'lucide-react';
+import { CircleHelp, Printer, Settings, Unplug, Weight } from 'lucide-react';
 import { createContext, useContext, type ReactNode } from 'react';
+import { usePrinter } from './printer-context';
 
 // 패드 화면에서 여러 곳이 같이 쓰는 작은 조각.
 
@@ -65,6 +66,7 @@ export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: 
           {modeLabel}
         </span>
       )}
+      <PrinterButton />
       {scaleConnected ? (
         <span role="img" aria-label="저울 연결됨" title="저울 연결됨" className="relative inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl bg-white/10 text-white">
           <Weight size={30} strokeWidth={2.2} />
@@ -85,6 +87,31 @@ export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: 
         <CircleHelp size={30} strokeWidth={2.2} />
       </button>
     </div>
+  );
+}
+
+// 머리줄의 프린터 아이콘: 연결되면 초록 점, 연결 중이면 노란 점, 아니면 빨간 바탕. 줄 서 있는 라벨 수가 숫자로 붙는다. 누르면 프린터에 연결한다.
+function PrinterButton() {
+  const { printer, snap } = usePrinter();
+  const ready = snap.status === 'ready';
+  const connecting = snap.status === 'connecting';
+  const waiting = snap.queue.length;
+  const label = ready ? '프린터 연결됨' : connecting ? '프린터 연결 중' : snap.status === 'unsupported' ? '이 브라우저는 프린터를 못 써요' : '프린터 연결하기';
+  return (
+    <button
+      type="button"
+      onClick={() => void printer.connect()}
+      disabled={ready || connecting || snap.status === 'unsupported'}
+      aria-label={label}
+      title={label}
+      className={`relative inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl ${ready || connecting ? 'bg-white/10 text-white' : 'bg-[#fee2e2] text-[#991b1b]'}`}
+    >
+      <Printer size={30} strokeWidth={2.2} />
+      <i className={`absolute right-[6px] top-[6px] h-[13px] w-[13px] rounded-full border-2 ${ready || connecting ? 'border-[#003057]' : 'border-[#fee2e2]'} ${ready ? 'bg-[#4ade80]' : connecting ? 'bg-[#facc15]' : 'bg-[#dc2626]'}`} />
+      {waiting > 0 && (
+        <b className="absolute -bottom-[6px] -right-[6px] flex h-[26px] min-w-[26px] items-center justify-center rounded-full bg-[#facc15] px-[6px] pb-[.1em] text-[18px] font-black leading-none text-[#713f12]">{waiting}</b>
+      )}
+    </button>
   );
 }
 

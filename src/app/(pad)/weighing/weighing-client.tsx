@@ -5,13 +5,16 @@ import { fakeWeightG } from '@/lib/weighing/fake-weight';
 import { useFakeScale, ZERO_CHECK_G } from '@/lib/weighing/fake-scale';
 import { groupTiles, orderTiles, type ProductTile, type WeighLine } from '@/lib/weighing/lines';
 import { boxNoOf, isLineDone, isTileDone, openLines, rankLines, savesOf, type WeighRecord } from '@/lib/weighing/session';
+import type { WeighLabelSettings } from '@/lib/weighing/label-settings';
+import { labelStateOf, type LabelJob } from '@/lib/weighing/print-queue';
 import { shouldPersist } from '@/lib/weighing/store';
-import { saveWeighing, voidWeighing } from './actions';
+import { markLabelPrinted, saveWeighing, voidWeighing } from './actions';
 import { PadStage } from './pad-stage';
 import { PadTools } from './pad-tools';
 import { HelpSheet, PadModeContext, PadSettingsContext, PadTop } from './pad-ui';
+import { usePrinter } from './printer-context';
 import { PagerButtons, ProductPick } from './product-pick';
-import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen, type SaveState } from './weigh-screens';
+import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen, type LabelLine, type SaveState } from './weigh-screens';
 import { WeightPad } from './weight-pad';
 
 type Screen = { name: 'pick' } | { name: 'wait'; key: string } | { name: 'placed'; key: string; recordId: string; afterDone: boolean } | { name: 'done'; key: string };
@@ -23,7 +26,14 @@ type SaveMap = Record<string, 'saving' | 'saved' | 'failed'>;
 
 // 계량대 패드 본체. 오늘 주문에서 직접 입력한 무게는 담는 순간 서버에 저장하고(되돌리기도 서버에 반영), 가짜 저울 무게와 지난 날짜는 이 화면 안에서만 들고 있다.
 // 저장은 뒤에서 순서대로 보낸다: 화면은 기다리지 않고, 실패한 건은 "저장 안 됨" 띠에 남겨 다시 저장할 수 있다.
-export function WeighingClient({ lines, initialRecords, mode, settingsHref }: { lines: WeighLine[]; initialRecords: WeighRecord[]; mode: 'live' | 'past' | 'missing'; settingsHref: string | null }) {
+export function WeighingClient({ lines, initialRecords, unprinted, labelSettings, mode, settingsHref }: {
+  lines: WeighLine[];
+  initialRecords: WeighRecord[];
+  unprinted: LabelJob[]; // 저장은 됐는데 라벨이 안 나간 오늘 기록
+  labelSettings: WeighLabelSettings;
+  mode: 'live' | 'past' | 'missing';
+  settingsHref: string | null;
+}) {
   const live = mode === 'live';
   const scale = useFakeScale();
   const [screen, setScreen] = useState<Screen>({ name: 'pick' });
@@ -38,6 +48,17 @@ export function WeighingClient({ lines, initialRecords, mode, settingsHref }: { 
   const [toast, setToast] = useState('');
   const saveChain = useRef<Promise<void>>(Promise.resolve()); // 서버 요청을 순서대로 보낸다(담고 곧바로 되돌려도 저장이 먼저 간다)
   const placedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { printer, snap } = usePrinter();
+  const measuredAt = useRef(new Map<string, number>()); // 기록 id → 잰 시각(ms). 라벨에 찍힌다
+  const undone = useRef(new Set<string>()); // 되돌린 기록: 그 라벨은 대기열에 세우지 않는다
+  const [skipRecovery, setSkipRecovery] = useState(false); // "안 뽑힌 라벨" 안내를 이번에는 그만둔다
+  useEffect(() => {
+    printer.setSettings(labelSettings);
+    printer.setOnPrinted((id) => {
+      void markLabelPrinted(id).catch(() => undefined); // 못 남겨도 라벨은 나간 것이다: 다음 접속 때 "안 뽑힌 라벨"로 한 번 더 물을 뿐이다
+    });
+    return () => printer.setOnPrinted(null);
+  }, [printer, labelSettings]);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -51,26 +72,46 @@ export function WeighingClient({ lines, initialRecords, mode, settingsHref }: { 
   const ordered = orderTiles(tiles, (t) => isTileDone(t, records));
   const tileOf = (key: string): ProductTile | undefined => tiles.find((t) => t.key === key);
 
-  const showToast = (message: string) => {
+  const showToast = (message: string, ms = 2200) => {
     setToast(message);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(''), 2200);
+    toastTimer.current = setTimeout(() => setToast(''), ms);
   };
   const enqueue = (task: () => Promise<void>) => {
     saveChain.current = saveChain.current.then(task).catch(() => undefined);
   };
   // 한 건을 서버에 저장한다. 실패하면 'failed'로 남겨 다시 저장할 수 있게 한다(화면의 기록은 그대로 둔다).
+  // 저장에 성공한 뒤에 라벨을 출력 대기열에 세운다(저장이 먼저, 출력이 나중: 프린터가 꺼져 있어도 저장은 막히지 않는다).
   const persist = (record: WeighRecord) => {
     setSaveMap((map) => ({ ...map, [record.id]: 'saving' }));
+    if (!measuredAt.current.has(record.id)) measuredAt.current.set(record.id, new Date().getTime());
     enqueue(async () => {
       const result = await saveWeighing({ id: record.id, orderItemId: record.itemId, grams: record.grams, boxNo: record.boxNo, manual: record.manual }).catch(() => ({ error: '인터넷이 끊겼어요' }));
       setSaveMap((map) => (record.id in map ? { ...map, [record.id]: result.error ? 'failed' : 'saved' } : map)); // 그 사이 되돌렸으면 건드리지 않는다
       if (result.error) showToast(result.error);
+      else if (!undone.current.has(record.id)) {
+        const product = lines.find((l) => l.itemId === record.itemId)?.product ?? '';
+        printer.enqueue({ id: record.id, product, grams: record.grams, measuredAt: measuredAt.current.get(record.id) ?? new Date().getTime() });
+      }
     });
   };
   const failed = records.filter((r) => saveMap[r.id] === 'failed');
-  const retryFailed = () => failed.forEach(persist);
+  const retryFailed = () => failed.forEach((r) => persist(r));
   const failedCount = failed.length;
+  // 담았어요 화면의 라벨 한 줄
+  const labelLineOf = (id: string): LabelLine | null => {
+    const state = labelStateOf(snap, id);
+    if (state === 'printed') return { text: '✓ 라벨 나왔어요 · 생선에 붙여 주세요', tone: 'ok' };
+    if (state === 'printing') return { text: '라벨 보내는 중…', tone: 'wait' };
+    if (state === 'failed') return { text: '라벨 안 나옴 · 프린터를 확인해 주세요', tone: 'bad' };
+    if (state === 'queued' || saveMap[id] === 'saving') return { text: snap.status === 'ready' ? '라벨 대기 중' : '라벨 대기 중 · 프린터를 연결해 주세요', tone: 'wait' };
+    return null;
+  };
+  // 저장은 됐는데 라벨이 안 나간 기록(프린터가 꺼져 있었거나 화면을 닫았을 때)
+  const queuedIds = new Set(snap.queue.map((j) => j.id));
+  const recoverable = skipRecovery ? [] : unprinted.filter((j) => records.some((r) => r.id === j.id) && !snap.printedIds.includes(j.id) && !queuedIds.has(j.id));
+  const printerProblem = snap.status === 'ready' ? snap.failedId !== null : snap.queue.length > 0 || snap.message !== '';
+  const printerWord = snap.status === 'connecting' ? '프린터 연결 중…' : snap.status === 'unsupported' ? '이 브라우저는 프린터를 못 써요' : '프린터 꺼짐';
   // 저장 못 한 기록이 있는데 창을 닫거나 새로고침하면 사라지므로 한 번 묻는다.
   useEffect(() => {
     if (failedCount === 0) return;
@@ -152,6 +193,11 @@ export function WeighingClient({ lines, initialRecords, mode, settingsHref }: { 
     clearPlacedTimer();
     const record = records.find((r) => r.id === screen.recordId);
     setRecords((list) => list.filter((r) => r.id !== screen.recordId));
+    if (record) {
+      undone.current.add(record.id);
+      // 아직 줄 서 있던 라벨은 조용히 빠지고, 이미 나갔거나 나가는 중이면 붙인 라벨을 떼라고 알린다.
+      if (printer.cancel(record.id)) showToast('붙인 라벨은 떼 주세요', 6000);
+    }
     if (record && record.id in saveMap) {
       setSaveMap((map) => Object.fromEntries(Object.entries(map).filter(([id]) => id !== record.id)));
       enqueue(async () => {
@@ -206,7 +252,7 @@ export function WeighingClient({ lines, initialRecords, mode, settingsHref }: { 
   } else if (screen.name === 'placed') {
     const record = records.find((r) => r.id === screen.recordId);
     const line = record ? lines.find((l) => l.itemId === record.itemId) : undefined;
-    view = record && line ? <PlacedScreen tile={tile} line={line} record={record} saveState={(saveMap[record.id] ?? 'practice') as SaveState} undoSeconds={undoSeconds} onUndo={undo} /> : null;
+    view = record && line ? <PlacedScreen tile={tile} line={line} record={record} saveState={(saveMap[record.id] ?? 'practice') as SaveState} labelLine={labelLineOf(record.id)} undoSeconds={undoSeconds} onUndo={undo} /> : null;
   } else if (phase === 'idle') {
     view = (
       <WaitScreen
@@ -258,7 +304,40 @@ export function WeighingClient({ lines, initialRecords, mode, settingsHref }: { 
             </button>
           </div>
         )}
-        {toast && <div className="absolute bottom-6 left-6 z-50 rounded-2xl bg-slate-900/90 px-6 py-4 text-[26px] font-bold text-white">{toast}</div>}
+        <div className="absolute bottom-6 left-6 z-50 flex max-w-[800px] flex-col items-start gap-3">
+          {toast && <div className="rounded-2xl bg-slate-900/90 px-6 py-4 text-[26px] font-bold text-white">{toast}</div>}
+          {recoverable.length > 0 && (
+            <div className="flex items-center gap-3 rounded-2xl bg-[#1e3a8a] py-3 pl-6 pr-3 text-[26px] font-bold text-white">
+              <span>라벨 {recoverable.length}장이 안 뽑혔어요</span>
+              <button type="button" onClick={() => recoverable.forEach((j) => printer.enqueue(j))} className="flex h-[56px] flex-none items-center rounded-xl bg-white px-6 text-[26px] font-black leading-none text-[#1e3a8a]">
+                뽑기
+              </button>
+              <button type="button" onClick={() => setSkipRecovery(true)} className="flex h-[56px] flex-none items-center rounded-xl border-2 border-white/60 px-5 text-[24px] font-bold leading-none">
+                그만두기
+              </button>
+            </div>
+          )}
+          {printerProblem && (
+            <div className={`flex flex-col items-start gap-1 rounded-2xl py-3 pl-6 pr-3 text-[26px] font-bold text-white ${snap.status === 'ready' ? 'bg-[#991b1b]' : 'bg-[#92400e]'}`}>
+              <div className="flex items-center gap-4">
+                <span>
+                  {snap.status === 'ready' ? '라벨을 보내지 못했어요' : printerWord}
+                  {snap.status !== 'ready' && snap.queue.length > 0 && ` · 라벨 ${snap.queue.length}장 대기`}
+                </span>
+                {snap.status === 'ready' ? (
+                  <button type="button" onClick={() => printer.retry()} className="flex h-[56px] flex-none items-center rounded-xl bg-white px-6 text-[26px] font-black leading-none text-[#991b1b]">
+                    다시 보내기
+                  </button>
+                ) : snap.status !== 'connecting' && snap.status !== 'unsupported' ? (
+                  <button type="button" onClick={() => void printer.connect()} className="flex h-[56px] flex-none items-center rounded-xl bg-white px-6 text-[26px] font-black leading-none text-[#92400e]">
+                    {snap.deviceName ? '다시 연결' : '프린터 연결'}
+                  </button>
+                ) : null}
+              </div>
+              {snap.message && <div className="pr-3 text-[20px] font-medium text-white/85">{snap.message}</div>}
+            </div>
+          )}
+        </div>
         {padOpen && tile && screen.name === 'wait' && <WeightPad productName={tile.name} onConfirm={enterManual} onClose={() => setPadOpen(false)} />}
         {helpOpen && <HelpSheet onClose={() => setHelpOpen(false)} />}
       </PadStage>
