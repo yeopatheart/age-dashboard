@@ -1,9 +1,10 @@
-// 시험 라벨(상품·무게·측정일시)을 캔버스에 그린다. 브라우저에서만 쓴다.
-// 실제 계량 라벨의 모양은 정해지는 대로 이 함수를 바꾼다(PR 6). 여기서는 한글과 큰 숫자가 선명하게 찍히는지 본다.
+// 생선 라벨(상품·무게·측정일시)을 캔버스에 그린다. 브라우저에서만 쓴다.
+// 크기·항목·글자 크기·정렬은 "라벨 설정 > 생선 라벨" 설정(label-settings.ts)을 따른다. 미리보기와 출력이 같은 이 함수를 쓴다.
 
-import { labelPixelSize, type LabelSpec } from './tspl';
+import { weighLabelLayout, type RowKind, type WeighLabelSettings } from './label-settings';
+import { labelPixelSize } from './tspl';
 
-export interface TestLabelContent {
+export interface FishLabelContent {
   product: string;
   weightG: number;
   measuredAt: Date;
@@ -23,9 +24,9 @@ export async function loadLabelFont(sample: string): Promise<void> {
   await Promise.all([document.fonts.load(`800 60px ${FONT_FAMILY}`, sample), document.fonts.load(`500 30px ${FONT_FAMILY}`, sample)]);
 }
 
-/** 캔버스 크기를 라벨 크기에 맞추고 흰 바탕에 검정으로 그린다. 크기(점)를 돌려준다. */
-export function drawTestLabel(canvas: HTMLCanvasElement, spec: LabelSpec, content: TestLabelContent): { width: number; height: number } {
-  const { width, height } = labelPixelSize(spec);
+/** 캔버스 크기를 라벨 크기에 맞추고 흰 바탕에 검정으로 그린다. 크기(점)를 돌려준다. 글자가 안쪽 폭보다 넓으면 그 줄만 줄여서 넣는다. */
+export function drawFishLabel(canvas: HTMLCanvasElement, settings: WeighLabelSettings, content: FishLabelContent): { width: number; height: number } {
+  const { width, height } = labelPixelSize(settings);
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
@@ -35,21 +36,26 @@ export function drawTestLabel(canvas: HTMLCanvasElement, spec: LabelSpec, conten
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = '#000';
   ctx.strokeStyle = '#000';
-  ctx.lineWidth = Math.max(2, Math.round(height / 100));
-  ctx.strokeRect(ctx.lineWidth, ctx.lineWidth, width - ctx.lineWidth * 2, height - ctx.lineWidth * 2);
 
-  const left = Math.round(width * 0.05);
-  ctx.textAlign = 'left';
+  const layout = weighLabelLayout(settings, width, height);
+  if (layout.borderPx > 0) {
+    ctx.lineWidth = layout.borderPx;
+    ctx.strokeRect(layout.borderPx, layout.borderPx, width - layout.borderPx * 2, height - layout.borderPx * 2);
+  }
+
+  const textOf: Record<RowKind, string> = {
+    product: content.product,
+    weight: `${content.weightG.toLocaleString('en-US')}g`,
+    time: `${formatMeasuredAt(content.measuredAt)} 측정`,
+  };
   ctx.textBaseline = 'alphabetic';
-
-  ctx.font = `800 ${Math.round(height * 0.22)}px ${FONT_FAMILY}`;
-  ctx.fillText(content.product, left, Math.round(height * 0.3));
-
-  ctx.font = `800 ${Math.round(height * 0.36)}px ${FONT_FAMILY}`;
-  ctx.fillText(`${content.weightG.toLocaleString('en-US')}g`, left, Math.round(height * 0.72));
-
-  ctx.font = `500 ${Math.round(height * 0.12)}px ${FONT_FAMILY}`;
-  ctx.fillText(`${formatMeasuredAt(content.measuredAt)} 측정`, left, Math.round(height * 0.92));
-
+  for (const row of layout.rows) {
+    ctx.textAlign = row.align;
+    ctx.font = `${row.weight} ${row.fontPx}px ${FONT_FAMILY}`;
+    const text = textOf[row.kind];
+    const w = ctx.measureText(text).width;
+    if (w > layout.innerWidth) ctx.font = `${row.weight} ${Math.max(8, Math.floor((row.fontPx * layout.innerWidth) / w))}px ${FONT_FAMILY}`;
+    ctx.fillText(text, row.x, row.baselineY);
+  }
   return { width, height };
 }

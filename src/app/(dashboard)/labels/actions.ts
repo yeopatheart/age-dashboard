@@ -12,6 +12,7 @@ import { cancelledCardIds } from '@/lib/card-cancelled';
 import { isIsoDate } from '@/lib/validate';
 import { editableDateError } from '@/lib/order-date';
 import { loadAppSettings } from '@/lib/settings-server';
+import { normalizeWeighLabel, WEIGH_LABEL_KEY, type WeighLabelSettings } from '@/lib/weighing/label-settings';
 import { missingTable } from '@/lib/supabase/missing-table';
 import { LABEL_ACTIVE_DESIGN_KEY, LABEL_MARGIN_KEY, LABEL_ROTATE_KEY, clampLabelMargin, loadCardLabelBase, loadCardLabels, loadLabelConfirmMode, loadLabelDesigns, loadLabelRotate, loadLabelTemplate, loadPendingLabelSeqs, loadSubmittedBoxTypes, type CardLabelBase, type CardLabelInfo, type LabelDesign } from '@/lib/labels/server';
 import { LABEL_CONFIRM_KEY, normalizeConfirmMode, type LabelConfirmMode, type PrintJobItem } from '@/lib/labels/print-job';
@@ -126,6 +127,18 @@ export async function saveLabelRotate(rotate: boolean): Promise<{ error: string 
   if (error) return { error: error.message, rotate: value };
   revalidatePath('/labels');
   return { error: null, rotate: value };
+}
+
+// 생선 라벨 설정 저장(계량대 패드 라벨). 어떤 값이 와도 normalizeWeighLabel이 쓸 수 있는 값으로 바로잡아 저장한다.
+export async function saveWeighLabel(input: unknown): Promise<{ error: string | null; settings: WeighLabelSettings }> {
+  await requirePermission('labels:edit');
+  const settings = normalizeWeighLabel(input);
+  const supabase = await createClient();
+  const { error } = await supabase.from('app_settings').upsert({ key: WEIGH_LABEL_KEY, value: settings, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  if (error) return { error: error.message, settings };
+  revalidatePath('/labels');
+  revalidatePath('/weighing/device-test');
+  return { error: null, settings };
 }
 
 // 박스 할당 화면의 라벨 영역이 처음 열릴 때 읽는다: 박스별 출력 상태 + 미리보기에 필요한 라벨 디자인·공통 값.
