@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { ProductTile, WeighLine } from './weighing/lines.ts';
+import { fakeWeightG } from './weighing/fake-weight.ts';
+import { boxNoOf, customersLeft, fitOf, isTileDone, leftOf, progressPct, rankLines, type WeighRecord } from './weighing/session.ts';
+
+function line(id: string, dailyId: string, quantity: number, boxes: number[], size: WeighLine['size'] = null): WeighLine {
+  return { itemId: id, dailyId, customer: dailyId, product: '활전갱이', unit: 'mi', quantity, boxes, size };
+}
+function tile(lines: WeighLine[]): ProductTile {
+  return { key: '활전갱이|mi', name: '활전갱이', unit: 'mi', lines };
+}
+function rec(itemId: string, id = 1): WeighRecord {
+  return { id, itemId, grams: 1000, boxNo: 1 };
+}
+
+test('left quantity and progress follow saved weighings', () => {
+  const t = tile([line('a', 'A', 10, [1]), line('b', 'B', 8, [1, 2])]);
+  assert.equal(leftOf(t, []), 18);
+  assert.equal(leftOf(t, [rec('a')]), 8);
+  assert.equal(leftOf(t, [rec('a'), rec('b', 2)]), 4); // b는 박스 2개 중 1번만 담음
+  assert.equal(progressPct(t, [rec('a')]), 50);
+  assert.equal(customersLeft(t, [rec('a')]), 1);
+  assert.equal(isTileDone(t, [rec('a'), rec('b', 2)]), false);
+  assert.equal(isTileDone(t, [rec('a'), rec('b', 2), rec('b', 3)]), true);
+});
+
+test('kg tile left is the whole order in grams until it is weighed', () => {
+  const t: ProductTile = { key: '참쥐치|kg', name: '참쥐치', unit: 'kg', lines: [{ ...line('k', 'K', 3, [1]), unit: 'kg' }] };
+  assert.equal(leftOf(t, []), 3000);
+  assert.equal(leftOf(t, [rec('k')]), 0);
+});
+
+test('boxNoOf walks the box list and sticks to the last one', () => {
+  const l = line('b', 'B', 8, [3, 4]);
+  assert.equal(boxNoOf(l, 0), 3);
+  assert.equal(boxNoOf(l, 1), 4);
+  assert.equal(boxNoOf(l, 5), 4);
+  assert.equal(boxNoOf(line('x', 'X', 3, []), 0), null);
+});
+
+test('fitOf handles a one-sided range (이상·이하)', () => {
+  const atLeast = line('m', 'M', 10, [1], { minG: 300, maxG: null });
+  assert.equal(fitOf(atLeast, 4000).fit, 'ok');
+  assert.deepEqual(fitOf(atLeast, 2500), { fit: 'bad', avgG: 250, diffG: 50 });
+  assert.equal(fitOf(line('n', 'N', 10, [1], { minG: null, maxG: null }), 4000).fit, 'free');
+});
+
+test('fitOf compares the per-fish average with the size range', () => {
+  const l = line('a', 'A', 10, [1], { minG: 280, maxG: 350 });
+  assert.deepEqual(fitOf(l, 3200), { fit: 'ok', avgG: 320, diffG: 0 });
+  assert.deepEqual(fitOf(l, 2500), { fit: 'bad', avgG: 250, diffG: 30 });
+  assert.deepEqual(fitOf(l, 3800), { fit: 'bad', avgG: 380, diffG: 30 });
+  assert.equal(fitOf(line('f', 'F', 10, [1]), 3000).fit, 'free');
+});
+
+test('fitOf divides by the fish per weighing when a line has two boxes', () => {
+  const l = line('b', 'B', 8, [1, 2], { minG: 280, maxG: 350 }); // 한 번에 4마리
+  assert.equal(fitOf(l, 1280).avgG, 320);
+});
+
+test('rankLines puts fitting lines first, then free, then the least off', () => {
+  const ok = line('ok', 'A', 10, [1], { minG: 300, maxG: 340 });
+  const free = line('free', 'B', 10, [1]);
+  const nearBad = line('near', 'C', 10, [1], { minG: 330, maxG: 360 }); // 320g → 10 벗어남
+  const farBad = line('far', 'D', 10, [1], { minG: 400, maxG: 450 }); // 320g → 80 벗어남
+  const order = rankLines([farBad, nearBad, free, ok], 3200).map((r) => r.line.itemId);
+  assert.deepEqual(order, ['ok', 'free', 'near', 'far']);
+});
+
+test('fakeWeightG makes a fitting or an off-size weight for a line', () => {
+  const l = line('a', 'A', 10, [1], { minG: 280, maxG: 350 });
+  const good = fakeWeightG(l, 'good', () => 0.5);
+  assert.equal(fitOf(l, good).fit, 'ok');
+  assert.equal(fitOf(l, fakeWeightG(l, 'bad')).fit, 'bad');
+  assert.equal(fitOf(line('f', 'F', 10, [1]), fakeWeightG(line('f', 'F', 10, [1]), 'good', () => 0.5)).fit, 'free');
+});

@@ -1,22 +1,20 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { requireMenu } from '@/lib/permissions/access';
+import { createClient } from '@/lib/supabase/server';
+import { todayKST } from '@/lib/order-date';
+import { loadWeighLines } from '@/lib/weighing/load-lines';
+import { WeighingClient } from './weighing-client';
 
 export const metadata: Metadata = { title: '계량' };
 
-// 계량대 패드의 첫 화면 자리. 지금은 프린터 시험으로 가는 길만 둔다(계량 화면은 다음 PR).
-export default async function WeighingPage() {
-  await requireMenu('weighing');
-  return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6 text-slate-900">
-      <h1 className="text-3xl font-extrabold">계량</h1>
-      <p className="text-lg text-slate-600">계량 화면은 준비 중이에요. 먼저 라벨 프린터가 연결되는지 시험할 수 있어요.</p>
-      <Link
-        href="/weighing/device-test"
-        className="flex min-h-20 items-center justify-center rounded-2xl bg-[#003057] px-6 text-2xl font-bold text-white"
-      >
-        프린터 시험
-      </Link>
-    </main>
-  );
+// 계량대 패드. 오늘 주문 가운데 저울에 올릴 줄(미·kg 단위)을 읽어 상품별로 보여 준다. 읽기만 하고 아직 저장하지 않는다.
+// 시험 때 지난 날짜를 보려면 주소 뒤에 ?date=2026-11-23 처럼 붙인다(오늘보다 뒤 날짜는 오늘로 본다).
+export default async function WeighingPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  const accessCheck = requireMenu('weighing');
+  const { date } = await searchParams;
+  const today = todayKST();
+  const orderDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today ? date : today;
+  const supabase = await createClient();
+  const [, lines] = await Promise.all([accessCheck, loadWeighLines(supabase, orderDate)]);
+  return <WeighingClient lines={lines} />;
 }
