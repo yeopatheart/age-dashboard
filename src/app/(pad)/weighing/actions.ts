@@ -88,3 +88,17 @@ export async function voidWeighing(id: string): Promise<{ error: string | null }
   }
   return { error: null };
 }
+
+// 라벨이 프린터로 나갔다고 그 기록에 적는다(안 뽑힌 라벨을 나중에 찾는 데 쓴다). 이미 적혀 있으면 아무 일도 없다.
+// 프린터로 보낸 사실만 알 수 있고, 종이가 실제로 나왔는지는 사람이 본다.
+export async function markLabelPrinted(id: string): Promise<{ error: string | null }> {
+  await requirePermission('weighing:view');
+  if (!isUuid(id)) return { error: '기록 번호가 맞지 않아요.' };
+  const supabase = await createClient();
+  const { error } = await (supabase as unknown as SupabaseClient).from('weighings').update({ label_printed_at: new Date().toISOString() }).eq('id', id).is('label_printed_at', null);
+  if (error) {
+    if (missingTable(error.message) !== null) return { error: TABLE_MISSING };
+    return { error: `라벨 출력 표시를 남기지 못했어요: ${error.message}` };
+  }
+  return { error: null };
+}

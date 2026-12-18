@@ -351,11 +351,23 @@ const SAVE_NOTICE: Record<SaveState, { text: string; className: string }> = {
   failed: { text: '저장 안 됨 · 화면 아래에서 다시 저장해 주세요', className: 'bg-[#fee2e2] text-[#991b1b]' },
 };
 
-export function PlacedScreen({ tile, line, record, saveState, undoSeconds, onUndo }: {
+// 담았어요 화면의 라벨 한 줄: 나왔으면 초록, 기다리는 중이면 노랑, 못 나왔으면 빨강
+export interface LabelLine {
+  text: string;
+  tone: 'ok' | 'wait' | 'bad';
+}
+const LABEL_TONE: Record<LabelLine['tone'], string> = {
+  ok: 'bg-white/20 text-white',
+  wait: 'bg-[#fef3c7] text-[#92400e]',
+  bad: 'bg-[#fee2e2] text-[#991b1b]',
+};
+
+export function PlacedScreen({ tile, line, record, saveState, labelLine, undoSeconds, onUndo }: {
   tile: ProductTile;
   line: WeighLine;
   record: WeighRecord;
   saveState: SaveState;
+  labelLine: LabelLine | null;
   undoSeconds: number;
   onUndo: () => void;
 }) {
@@ -388,6 +400,7 @@ export function PlacedScreen({ tile, line, record, saveState, undoSeconds, onUnd
             {record.manual && <div>✎ 직접 입력한 무게예요</div>}
             <div>{notice.text}</div>
           </div>
+          {labelLine && <div className={`self-start rounded-[14px] px-5 py-2 text-[30px] font-bold leading-[1.3] ${LABEL_TONE[labelLine.tone]}`}>{labelLine.text}</div>}
         </div>
       </div>
       <div className="flex h-[112px] flex-none items-center justify-center">
