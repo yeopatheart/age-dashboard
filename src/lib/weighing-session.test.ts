@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProductTile, WeighLine } from './weighing/lines.ts';
 import { fakeWeightG } from './weighing/fake-weight.ts';
-import { boxNoOf, customersLeft, fitOf, isTileDone, leftOf, progressPct, rankLines, type WeighRecord } from './weighing/session.ts';
+import { boxNoOf, customersLeft, fitOf, isTileDone, leftOf, progressPct, rankLines, sizeText, kgText, type WeighRecord } from './weighing/session.ts';
 
 function line(id: string, dailyId: string, quantity: number, boxes: number[], size: WeighLine['size'] = null): WeighLine {
   return { itemId: id, dailyId, customer: dailyId, product: '활전갱이', unit: 'mi', quantity, boxes, size };
@@ -74,4 +74,22 @@ test('fakeWeightG makes a fitting or an off-size weight for a line', () => {
   assert.equal(fitOf(l, good).fit, 'ok');
   assert.equal(fitOf(l, fakeWeightG(l, 'bad')).fit, 'bad');
   assert.equal(fitOf(line('f', 'F', 10, [1]), fakeWeightG(line('f', 'F', 10, [1]), 'good', () => 0.5)).fit, 'free');
+});
+
+test('sizeText writes the requested size for each kind of range', () => {
+  assert.equal(sizeText(null), '요구 없음');
+  assert.equal(sizeText({ minG: null, maxG: null }), '요구 없음');
+  assert.equal(sizeText({ minG: 280, maxG: 350 }), '요구 280~350g');
+  assert.equal(sizeText({ minG: 1200, maxG: 1500 }), '요구 1,200~1,500g');
+  assert.equal(sizeText({ minG: 300, maxG: null }), '요구 300g 이상');
+  assert.equal(sizeText({ minG: null, maxG: 350 }), '요구 350g 이하');
+});
+
+test('kgText turns grams into kg with up to two decimals', () => {
+  assert.equal(kgText(37000), '37kg');
+  assert.equal(kgText(2500), '2.5kg');
+  assert.equal(kgText(1250), '1.25kg');
+  assert.equal(kgText(800), '0.8kg');
+  assert.equal(kgText(0), '0kg');
+  assert.equal(kgText(12345), '12.35kg');
 });

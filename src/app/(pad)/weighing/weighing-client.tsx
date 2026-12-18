@@ -7,7 +7,7 @@ import { groupTiles, orderTiles, type ProductTile, type WeighLine } from '@/lib/
 import { boxNoOf, isLineDone, isTileDone, openLines, rankLines, savesOf, type WeighRecord } from '@/lib/weighing/session';
 import { PadStage } from './pad-stage';
 import { PadTools } from './pad-tools';
-import { HelpSheet, PadTop } from './pad-ui';
+import { HelpSheet, PadSettingsContext, PadTop } from './pad-ui';
 import { PagerButtons, ProductPick } from './product-pick';
 import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen } from './weigh-screens';
 import { WeightPad } from './weight-pad';
@@ -15,7 +15,7 @@ import { WeightPad } from './weight-pad';
 type Screen = { name: 'pick' } | { name: 'wait'; key: string } | { name: 'placed'; key: string; recordId: number; afterDone: boolean } | { name: 'done'; key: string };
 
 // 계량대 패드 본체. 저장(DB)은 아직 없어서 담은 기록은 이 화면 안에서만 들고 있다(새로고침하면 사라진다).
-export function WeighingClient({ lines }: { lines: WeighLine[] }) {
+export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; settingsHref: string | null }) {
   const scale = useFakeScale();
   const [screen, setScreen] = useState<Screen>({ name: 'pick' });
   const [page, setPage] = useState(0);
@@ -206,7 +206,7 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
   }
 
   return (
-    <>
+    <PadSettingsContext.Provider value={settingsHref}>
       <PadStage>
         {view}
         {toast && <div className="absolute bottom-6 left-6 z-50 rounded-2xl bg-slate-900/90 px-6 py-4 text-[26px] font-bold text-white">{toast}</div>}
@@ -224,6 +224,6 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
         onToggleScale={() => scale.setConnected(!scale.connected)}
         onReset={reset}
       />
-    </>
+    </PadSettingsContext.Provider>
   );
 }

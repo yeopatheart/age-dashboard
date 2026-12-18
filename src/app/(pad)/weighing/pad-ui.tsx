@@ -1,8 +1,13 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import Link from 'next/link';
+import { CircleHelp, Settings, Unplug, Weight } from 'lucide-react';
+import { createContext, useContext, type ReactNode } from 'react';
 
 // 패드 화면에서 여러 곳이 같이 쓰는 작은 조각.
+
+// 머리줄의 설정 버튼이 가는 곳. 설정 메뉴 권한이 없는 계정(계량대 전용 계정)은 null이라 버튼이 안 보인다.
+export const PadSettingsContext = createContext<string | null>(null);
 
 export const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 
@@ -23,8 +28,11 @@ interface TopProps {
   extra?: ReactNode; // 제목 바로 옆에 놓는 것(상품 고르기의 쪽 버튼)
 }
 
-// 머리줄: 평소엔 점만, 문제가 생기면 글자로 알린다. 높이 72px, 안의 버튼은 모두 52px.
+// 머리줄: 오른쪽 저울·설정·도움말은 아이콘 하나씩(52px 정사각). 저울은 평소 초록 점, 끊기면 빨간 바탕과 끊긴 플러그. 높이 72px.
+const ICON_BTN = 'inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl border-2 border-white/45 text-white';
+
 export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: TopProps) {
+  const settingsHref = useContext(PadSettingsContext);
   return (
     <div className="flex h-[72px] items-center gap-[10px] bg-[#003057] px-7 text-white">
       {onBack && (
@@ -52,22 +60,23 @@ export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: 
         시험 중
       </span>
       {scaleConnected ? (
-        <span className="inline-flex h-[52px] flex-none items-center gap-2 whitespace-nowrap rounded-full bg-white/10 px-[14px] pb-[.12em] text-[20px] leading-none">
-          <i className="inline-block h-3 w-3 rounded-full bg-[#4ade80]" />
-          저울
+        <span role="img" aria-label="저울 연결됨" title="저울 연결됨" className="relative inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl bg-white/10 text-white">
+          <Weight size={30} strokeWidth={2.2} />
+          <i className="absolute right-[6px] top-[6px] h-[13px] w-[13px] rounded-full border-2 border-[#003057] bg-[#4ade80]" />
         </span>
       ) : (
-        <span className="inline-flex h-[52px] flex-none items-center gap-2 whitespace-nowrap rounded-full bg-[#fee2e2] px-[14px] pb-[.12em] text-[20px] font-bold leading-none text-[#991b1b]">
-          <i className="inline-block h-3 w-3 rounded-full bg-[#dc2626]" />
-          저울 끊김
+        <span role="img" aria-label="저울 끊김" title="저울 끊김" className="relative inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl bg-[#fee2e2] text-[#991b1b]">
+          <Unplug size={30} strokeWidth={2.2} />
+          <i className="absolute right-[6px] top-[6px] h-[13px] w-[13px] rounded-full border-2 border-[#fee2e2] bg-[#dc2626]" />
         </span>
       )}
-      <button
-        type="button"
-        onClick={onHelp}
-        className="inline-flex h-[52px] flex-none items-center whitespace-nowrap rounded-xl border-2 border-white/45 px-[18px] pb-[.12em] text-[20px] leading-none"
-      >
-        도움말
+      {settingsHref && (
+        <Link href={settingsHref} aria-label="라벨 설정으로 이동" title="라벨 설정" className={ICON_BTN}>
+          <Settings size={28} strokeWidth={2.2} />
+        </Link>
+      )}
+      <button type="button" onClick={onHelp} aria-label="도움말" title="도움말" className={ICON_BTN}>
+        <CircleHelp size={30} strokeWidth={2.2} />
       </button>
     </div>
   );
@@ -83,7 +92,7 @@ export function HelpSheet({ onClose }: { onClose: () => void }) {
     ['1', '상품을 고르고, 생선을 저울에 올려요'],
     ['2', '화면에 나온 박스에 넣고, 저울에서 내려요'],
     ['3', '잘못 담았으면 10초 안에 [되돌리기]를 눌러요'],
-    ['4', '저울이 안 되면 [무게 직접 입력]을 눌러 무게를 적어요'],
+    ['4', '저울이 안 되면 [직접 입력]을 눌러 무게를 적어요'],
   ];
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55">

@@ -12,7 +12,7 @@ export function weighUnitOf(unit: string): WeighUnit | null {
 }
 
 // 한 화면에 보이는 상품 칸 수. 수량 글자가 22px 기준보다 작아지면 이 값만 줄인다.
-export const TILES_PER_PAGE = 24;
+export const TILES_PER_PAGE = 30;
 
 // 계량 대상 주문 한 줄(취소·미출고를 뺀 살아 있는 줄).
 export interface WeighLine {

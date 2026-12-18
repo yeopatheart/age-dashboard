@@ -2,7 +2,7 @@
 
 import { estimateEm, fitFontPx, gridLayout } from '@/lib/weighing/fit-text';
 import { paginate, TILES_PER_PAGE, type ProductTile } from '@/lib/weighing/lines';
-import { customersLeft, isTileDone, leftOf, progressPct, type WeighRecord } from '@/lib/weighing/session';
+import { customersLeft, isTileDone, kgText, leftOf, progressPct, type WeighRecord } from '@/lib/weighing/session';
 import { fmt, PadBody, productColor } from './pad-ui';
 
 const AREA_W = 1284; // 1340 - 좌우 여백 28×2
@@ -15,7 +15,7 @@ interface PagerProps {
   onPage: (page: number) => void;
 }
 
-// 쪽 버튼: 머리줄 제목 옆에 놓는다. 쪽마다 "남음 N"(안 끝난 상품 수)을 같이 보여 줘서 다른 쪽의 할 일이 숨지 않는다. 쪽이 하나면 아무것도 그리지 않는다.
+// 쪽 버튼: 머리줄 제목 옆에 놓는다. 쪽마다 "미완료 N"(안 끝난 상품 수)을 같이 보여 줘서 다른 쪽의 할 일이 숨지 않는다. 쪽이 하나면 아무것도 그리지 않는다.
 export function PagerButtons({ ordered, records, page, onPage }: PagerProps) {
   const pages = paginate(ordered, TILES_PER_PAGE);
   if (pages.length < 2) return null;
@@ -35,7 +35,7 @@ export function PagerButtons({ ordered, records, page, onPage }: PagerProps) {
           >
             {index + 1}쪽
             <span className={`flex h-[34px] items-center rounded-full px-3 pb-[.1em] text-[18px] font-bold ${remain === 0 ? 'bg-white/25 text-white' : 'bg-[#fef3c7] text-[#92400e]'}`}>
-              {remain === 0 ? '끝' : compact ? remain : `남음 ${remain}`}
+              {remain === 0 ? '완료' : compact ? remain : `미완료 ${remain}`}
             </span>
           </button>
         );
@@ -57,8 +57,8 @@ export function ProductPick({ ordered, records, page, onOpen }: Props) {
   const current = Math.min(page, Math.max(0, pages.length - 1));
   const tiles = pages[current] ?? [];
   const gridH = 680; // 머리줄(72) 아래 전부. 쪽 버튼은 머리줄에 있어서 카드가 이 높이를 다 쓴다.
-  // 칸이 적어도 너무 커지지 않게 최소 12칸 기준으로 배치한다.
-  const g = gridLayout(Math.max(tiles.length, 12), AREA_W, gridH, GAP, 1.5);
+  // 쪽이 여럿이면 마지막 쪽도 같은 칸 크기·자리로 보이게 한 쪽 분량(TILES_PER_PAGE)으로 배치하고, 한 쪽뿐이면 칸이 너무 커지지 않게 최소 12칸 기준으로 배치한다.
+  const g = gridLayout(pages.length > 1 ? TILES_PER_PAGE : Math.max(tiles.length, 12), AREA_W, gridH, GAP, 1.5);
   const nameMax = Math.min(46, Math.floor((g.cellH - 6 - 24 - 10 - 12) / 2.465));
   const qtyMax = Math.min(28, Math.round(nameMax * 0.66));
   const innerW = g.cellW - 6 - 12 - 12 - 12; // 테두리·띠·안쪽 여백
@@ -72,12 +72,11 @@ export function ProductPick({ ordered, records, page, onOpen }: Props) {
         {tiles.map((tile) => {
           const done = isTileDone(tile, records);
           const left = leftOf(tile, records);
-          const unitText = tile.unit === 'kg' ? 'g' : '미';
           const nameText = done ? `${tile.name} ✓` : tile.name;
           const nameFont = fitFontPx(nameText, innerW, nameMax, 18);
-          const leftText = `${fmt(left)}${unitText}`;
-          const withCustomers = `남음 ${leftText} · 고객 ${customersLeft(tile, records)}곳`;
-          const qtyText = done ? '다 끝났어요' : estimateEm(withCustomers) * qtyMax <= innerW ? withCustomers : `남음 ${leftText}`;
+          const leftText = tile.unit === 'kg' ? kgText(left) : `${fmt(left)}미`; // 상품 고르기에서만 kg 상품을 kg으로 보인다(재는 화면은 g)
+          const withCustomers = `잔량 ${leftText} · 고객 ${customersLeft(tile, records)}곳`;
+          const qtyText = done ? '완료' : estimateEm(withCustomers) * qtyMax <= innerW ? withCustomers : `잔량 ${leftText}`;
           const qtyFont = fitFontPx(qtyText, innerW, qtyMax, 16);
           return (
             <button
