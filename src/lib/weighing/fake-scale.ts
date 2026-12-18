@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MIN_WEIGHT_G } from './weight-input';
 
 // 저울이 보내는 값. 실제 저울이 연결되면(PR 5) 같은 모양을 돌려주는 훅으로 바꾼다.
 export interface ScaleReading {
@@ -10,7 +11,7 @@ export interface ScaleReading {
 }
 
 // 이 값보다 가벼우면 생선이 아니라 영점 오차로 본다(저장하지 않는다).
-export const ZERO_CHECK_G = 30;
+export const ZERO_CHECK_G = MIN_WEIGHT_G;
 // 올리고 나서 무게가 안정됐다고 보기까지의 시간(시험값. 실제 저울의 출력 방식을 받으면 정한다).
 const SETTLE_MS = 1200;
 

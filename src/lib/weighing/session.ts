@@ -1,6 +1,6 @@
 // 계량 진행 계산(미 단위 주문): 저장된 기록으로 남은 줄·남은 양을 세고, 무게에 맞는 고객을 추천한다.
 // 화면·DB 없이 돌아가는 순수 함수만 둔다(테스트: src/lib/weighing-session.test.ts).
-import type { ProductTile, WeighLine } from './lines';
+import type { ProductTile, SizeRange, WeighLine } from './lines';
 
 // 저울에서 한 번 담은 기록. 저장(PR 3) 전에는 화면 안에서만 들고 있다.
 export interface WeighRecord {
@@ -8,6 +8,7 @@ export interface WeighRecord {
   itemId: string;
   grams: number;
   boxNo: number; // 담은 박스 번호(모르면 0)
+  manual: boolean; // 저울 값이 아니라 손으로 넣은 무게
 }
 
 export const savesOf = (records: WeighRecord[], itemId: string): number => records.filter((r) => r.itemId === itemId).length;
@@ -81,4 +82,18 @@ export function rankLines(open: WeighLine[], totalG: number): RankedLine[] {
     .map((line, index) => ({ index, ranked: { line, ...fitOf(line, totalG) } }))
     .sort((a, b) => FIT_RANK[a.ranked.fit] - FIT_RANK[b.ranked.fit] || a.ranked.diffG - b.ranked.diffG || a.index - b.index)
     .map((entry) => entry.ranked);
+}
+
+// 고객의 요구 크기(마리당 g)를 화면 글자로: "요구 280~350g" · "요구 300g 이상" · "요구 350g 이하" · "요구 없음".
+export function sizeText(size: SizeRange | null): string {
+  const g = (n: number): string => `${Math.round(n).toLocaleString('ko-KR')}g`;
+  if (!size || (size.minG == null && size.maxG == null)) return '요구 없음';
+  if (size.minG != null && size.maxG != null) return `요구 ${Math.round(size.minG).toLocaleString('ko-KR')}~${g(size.maxG)}`;
+  if (size.minG != null) return `요구 ${g(size.minG)} 이상`;
+  return `요구 ${g(size.maxG as number)} 이하`;
+}
+
+// 상품 고르기의 kg 상품 잔량: g을 kg으로 바꿔 쓴다. 37000 → "37kg", 2500 → "2.5kg", 1250 → "1.25kg"(소수 둘째 자리까지).
+export function kgText(grams: number): string {
+  return `${(Math.round(grams) / 1000).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}kg`;
 }

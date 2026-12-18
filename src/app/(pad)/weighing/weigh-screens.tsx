@@ -1,77 +1,89 @@
 'use client';
 
-import { estimateEm, fitFontPx, gridLayout } from '@/lib/weighing/fit-text';
+import { estimateEm, fitFontPx } from '@/lib/weighing/fit-text';
 import type { ProductTile, WeighLine } from '@/lib/weighing/lines';
-import { boxNoOf, customersLeft, isLineDone, leftOf, needOf, savesOf, type Fit, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
+import { boxNoOf, customersLeft, isLineDone, leftOf, needOf, savesOf, sizeText, type Fit, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
 import { fmt, PadBody, PadTop, productColor } from './pad-ui';
 
 const unitText = (tile: ProductTile): string => (tile.unit === 'kg' ? 'g' : '미');
 
-const FIT_TAG: Record<Fit, string> = { ok: '맞음 ✓', free: '요구 없음', bad: '안 맞음' };
-
-// ───────── 고객 칸 목록(스크롤 없이 한 화면, 많으면 자동으로 작아진다. 이름은 끝까지 보인다) ─────────
+// ───────── 고객 칸 목록(스크롤 없이 한 화면, 4줄 기준. 박스 번호 크기는 모든 칸이 같다) ─────────
 export interface CustomerItem {
   key: string;
   name: string;
   box: number | null;
   done: boolean;
-  line1: string; // 한 줄 칸에서 이름 옆에 붙는 짧은 글
-  line2: string; // 두 줄 칸의 둘째 줄
+  qty: string; // "21미"
+  req: string; // "요구 280~350g ✓" · "요구 없음" · "끝"
+  tone: 'ok' | 'bad' | 'free' | 'done'; // 요구 글자 색: 맞음 초록 · 안 맞음 주황 · 없음 회색
 }
 
+const TONE: Record<CustomerItem['tone'], string> = { ok: 'text-[#15803d]', bad: 'text-[#b45309]', free: 'text-slate-500', done: 'text-slate-500' };
+const GRID_GAP = 10;
+
 function CustomerGrid({ items, width, height, onPick }: { items: CustomerItem[]; width: number; height: number; onPick?: (key: string) => void }) {
-  const gap = items.length > 20 ? 10 : items.length > 8 ? 12 : 16;
-  const g = gridLayout(Math.max(1, items.length), width, height, gap, items.length > 20 ? 3.8 : 3.0);
-  const two = g.cellH >= 76;
-  const dense = g.cellH < 56;
-  const padX = two ? 16 : dense ? 10 : 14;
-  const padY = two ? 10 : dense ? 3 : 6;
-  const innerGap = dense ? 8 : 12;
-  const badge = dense ? Math.max(24, Math.round(g.cellH - 14)) : Math.max(34, Math.min(72, Math.round(g.cellH * 0.6)));
-  const textW = g.cellW - 6 - 2 * padX - badge - innerGap;
-  const nameMax = two ? Math.min(32, Math.floor((g.cellH - 6 - 2 * padY) / 2.465)) : Math.min(26, Math.floor((g.cellH - 6 - 2 * padY) / 1.45));
+  const n = Math.max(1, items.length);
+  const cols = Math.min(6, Math.max(4, Math.ceil(n / 4)));
+  const rows = Math.ceil(n / cols);
+  const slots = Math.max(rows, 4); // 4줄까지는 칸 크기가 같고, 그보다 많으면 줄이 늘어 칸이 낮아진다
+  const cellH = Math.floor((height - (slots - 1) * GRID_GAP) / slots);
+  const cellW = Math.floor((width - (cols - 1) * GRID_GAP) / cols);
+  const mode: 'three' | 'two' | 'one' = cellH >= 92 ? 'three' : cellH >= 60 ? 'two' : 'one'; // 세 줄(이름·수량·요구) → 두 줄 → 한 줄
+  const badge = mode === 'three' ? 48 : mode === 'two' ? 38 : 30;
+  const padX = 10;
+  const padY = mode === 'three' ? 5 : mode === 'two' ? 4 : 3;
+  const textW = cellW - 4 - 2 * padX - badge - 10;
   return (
-    <div
-      className="grid h-full"
-      style={{ gap, gridTemplateColumns: `repeat(${g.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${g.rows}, minmax(0, 1fr))` }}
-    >
+    <div className="grid content-start" style={{ gap: GRID_GAP, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: cellH }}>
       {items.map((item) => {
-        // 한 줄 칸은 이름 옆에 수량·표시가 같이 놓이므로 그만큼을 빼고 이름 크기를 정한다.
-        const subShare = two || !item.line1 ? 0 : Math.round(estimateEm(item.line1) * nameMax * 0.8) + 10;
-        // 이름이 한 줄에 최소 크기로도 안 들어가는 긴 이름은 압축형: 번호·여백을 줄여 이름을 두 줄까지 쓴다(말줄임 없이 끝까지 보인다).
-        const compact = two && estimateEm(item.name) * 18 > textW * 0.9;
-        const bSz = compact ? 36 : badge;
-        const iGap = compact ? 8 : innerGap;
-        const pX = compact ? 10 : padX;
-        const pY = compact ? 4 : padY;
-        const tW = compact ? g.cellW - 6 - 2 * pX - bSz - iGap : textW;
-        const nameFont = compact
-          ? fitFontPx(item.name, tW * 2 * 0.85, Math.min(nameMax, 21), 15)
-          : fitFontPx(item.name, (textW - subShare) * 0.9, nameMax, two ? 18 : dense ? 13 : 16);
-        const subFont = compact ? fitFontPx(item.line2, tW, 14, 12) : fitFontPx(item.line2, textW, Math.round(nameMax * 0.7), 14);
+        // 이름이 한 줄에 최소 크기로도 안 들어가는 긴 이름은 두 줄까지 쓴다(말줄임 없이 끝까지 보인다).
+        const minName = mode === 'three' ? 18 : mode === 'two' ? 16 : 14;
+        const canWrap = mode === 'three' || (mode === 'two' && cellH >= 74);
+        const wrap = canWrap && estimateEm(item.name) * minName > textW * 0.9;
+        const nameMax = mode === 'three' ? 24 : mode === 'two' ? 22 : 18;
+        const nameFont = wrap ? fitFontPx(item.name, textW * 2 * 0.85, mode === 'three' ? 20 : 17, 14) : fitFontPx(item.name, textW * 0.9, nameMax, minName);
+        const qtyFont = wrap ? 15 : mode === 'three' ? 19 : 16;
+        const reqFont = wrap ? 15 : fitFontPx(item.req, textW, mode === 'three' ? 17 : 15, 12);
+        const subFont = fitFontPx(`${item.qty} · ${item.req}`, textW, 17, 12);
         const body = (
           <>
             <span
               className="flex flex-none items-center justify-center rounded-xl bg-slate-600 font-black leading-none text-white"
-              style={{ width: bSz, height: bSz, fontSize: Math.round(bSz * 0.6) }}
+              style={{ width: badge, height: badge, fontSize: Math.round(badge * 0.58), paddingBottom: Math.round(badge * 0.05) }}
             >
               {item.box ?? '?'}
             </span>
             <span className="min-w-0 flex-1 text-left">
-              <span className="block font-bold leading-[1.25]" style={{ fontSize: nameFont }}>
+              <span className="block font-bold leading-[1.2]" style={{ fontSize: nameFont }}>
                 {item.name}
-                {!two && item.line1 && <span className="ml-2 whitespace-nowrap font-normal text-slate-500" style={{ fontSize: Math.max(12, Math.round(nameFont * 0.8)) }}>{item.line1}</span>}
               </span>
-              {two && (
-                <span className="block leading-[1.3] text-slate-500" style={{ fontSize: subFont }}>
-                  {item.line2}
+              {mode === 'three' && (
+                <>
+                  <span className="block leading-[1.25] text-slate-600" style={{ fontSize: qtyFont }}>
+                    {item.qty}
+                  </span>
+                  <span className={`block font-bold leading-[1.25] ${TONE[item.tone]}`} style={{ fontSize: reqFont }}>
+                    {item.req}
+                  </span>
+                </>
+              )}
+              {mode === 'two' && (
+                <span className="block leading-[1.25]" style={{ fontSize: subFont }}>
+                  <span className="text-slate-600">{item.qty}</span>
+                  <span className="text-slate-400"> · </span>
+                  <span className={`font-bold ${TONE[item.tone]}`}>{item.req}</span>
+                </span>
+              )}
+              {mode === 'one' && (
+                <span className="block leading-[1.2] text-slate-500" style={{ fontSize: Math.max(12, nameFont - 2) }}>
+                  {item.qty}
                 </span>
               )}
             </span>
           </>
         );
-        const cls = `flex min-h-0 min-w-0 items-center overflow-hidden rounded-2xl border-2 text-[#1a1a2e] ${item.done ? 'border-slate-300 bg-slate-100 opacity-55' : 'border-slate-300 bg-white'}`;
-        const style = { gap: iGap, padding: `${pY}px ${pX}px` };
+        const cls = `flex h-full min-h-0 min-w-0 items-center overflow-hidden rounded-2xl border-2 text-[#1a1a2e] ${item.done ? 'border-slate-300 bg-slate-100 opacity-55' : 'border-slate-300 bg-white'}`;
+        const style = { gap: 10, padding: `${padY}px ${padX}px` };
         return onPick && !item.done ? (
           <button key={item.key} type="button" onClick={() => onPick(item.key)} className={`${cls} border-[3px]`} style={style}>
             {body}
@@ -88,26 +100,26 @@ function CustomerGrid({ items, width, height, onPick }: { items: CustomerItem[];
 
 function lineItem(line: WeighLine, records: WeighRecord[], fit: Fit | null): CustomerItem {
   const done = isLineDone(line, records);
-  const tag = done ? '끝' : fit ? FIT_TAG[fit] : '';
-  const orderText = `${fmt(line.quantity)}미`;
-  const mark = done || !fit ? '' : fit === 'ok' ? ' ✓' : fit === 'bad' ? ' ⚠' : '';
+  const mark = fit === 'ok' ? ' ✓' : fit === 'bad' ? ' ⚠' : '';
   return {
     key: line.itemId,
     name: line.customer,
     box: boxNoOf(line, savesOf(records, line.itemId)),
     done,
-    line1: done ? '끝' : `${orderText}${mark}`,
-    line2: tag ? `${orderText} · ${tag}` : orderText,
+    qty: `${fmt(line.quantity)}미`,
+    req: done ? '끝' : `${sizeText(line.size)}${mark}`,
+    tone: done ? 'done' : (fit ?? 'free'),
   };
 }
 
 // ───────── 2. 저울 대기 ─────────
-export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, onBack, onHelp }: {
+export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, onManual, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   scaleConnected: boolean;
   weightG: number;
   zeroCheck: boolean; // 영점 확인이 필요한 가벼운 무게
+  onManual: () => void; // 저울을 못 쓸 때 무게를 손으로 입력
   onBack: () => void;
   onHelp: () => void;
 }) {
@@ -131,6 +143,13 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
                 <br />
                 연결되면 저절로 이어져요
               </div>
+              <button
+                type="button"
+                onClick={onManual}
+                className="flex h-[96px] items-center justify-center rounded-3xl bg-[#f59e0b] px-12 pb-[.12em] text-[38px] font-black leading-none text-[#1a1a2e]"
+              >
+                무게를 직접 입력할게요
+              </button>
             </>
           ) : (
             <>
@@ -162,6 +181,13 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
               ) : (
                 <div className="text-[26px] text-slate-600">생선을 올리면 무게를 보고 넣을 고객을 알려 드려요</div>
               )}
+              <button
+                type="button"
+                onClick={onManual}
+                className="flex h-[72px] items-center justify-center rounded-2xl border-[3px] border-slate-400 bg-white px-10 pb-[.12em] text-[28px] font-bold leading-none text-slate-700"
+              >
+                저울이 안 될 때 · 무게 직접 입력
+              </button>
             </>
           )}
         </div>
@@ -171,121 +197,142 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
 }
 
 // ───────── 3·4. 재는 중 → 넣을 곳 추천 ─────────
-export function WeighScreen({ tile, records, phase, weightG, ranked, chosen, finished, scaleConnected, onPick, onConfirm, onBack, onHelp }: {
+const TOP_H = 176; // 위쪽(무게·선택된 고객) 카드 높이
+const WEIGHT_W = 470;
+const BODY_H = 672; // 머리줄(72)과 위아래 여백(28×2)을 뺀 높이
+const GRID_H = BODY_H - TOP_H - 14 - 34 - 6;
+const REC_W = 1284 - 24 - WEIGHT_W;
+const REC_INNER_W = REC_W - 8 - 36; // 테두리·안쪽 여백을 뺀 폭
+const BTN_W = 230;
+
+const CHIP = 'inline-flex h-[44px] flex-none items-center whitespace-nowrap rounded-full px-4 pb-[.12em] font-bold leading-none';
+
+export function WeighScreen({ tile, records, phase, weightG, manual, ranked, chosen, finished, scaleConnected, onPick, onConfirm, onManual, onCancelManual, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   phase: 'measuring' | 'rec';
   weightG: number;
+  manual: boolean; // 손으로 입력한 무게인지
   ranked: RankedLine[];
   chosen: RankedLine | null;
   finished: WeighLine[]; // 이미 다 담은 줄(회색으로 보여 준다)
   scaleConnected: boolean;
   onPick: (itemId: string) => void;
   onConfirm: () => void;
+  onManual: () => void; // 무게 직접 입력(새로 입력하거나 고친다)
+  onCancelManual: () => void; // 손으로 넣은 무게를 지우고 저울로 돌아간다
   onBack: () => void;
   onHelp: () => void;
 }) {
   const color = productColor(tile.name);
   const measuring = phase === 'measuring';
   const others = ranked.filter((r) => !chosen || r.line.itemId !== chosen.line.itemId);
-  const altCount = others.length + finished.length;
-  // 위 카드 높이: 아래 고객 칸이 많을수록 낮춘다.
-  const topH = altCount <= 8 ? 384 : altCount <= 20 ? 336 : 296;
-  const btnH = topH >= 380 ? 100 : topH >= 330 ? 88 : 76;
-  const boxSize = Math.min(200, topH - 8 - 40 - 30 - 32 - btnH);
-  const gridH = 672 - topH - 24 - 44;
   const warn = !measuring && chosen?.fit === 'bad';
-
   const items: CustomerItem[] = [
     ...others.map((r) => lineItem(r.line, records, measuring ? null : r.fit)),
     ...finished.map((l) => lineItem(l, records, null)),
   ];
 
   const weightText = fmt(weightG);
-  const weightFont = fitFontPx(`${weightText}g`, 426, topH >= 380 ? 150 : topH >= 330 ? 130 : 108, 56);
-  const cardW = 1284 - 480 - 24; // 오른쪽 카드 폭
-  const textW = cardW - 8 - 48 - boxSize - 24;
+  const weightFont = fitFontPx(`${weightText}g`, WEIGHT_W - 32 - 6 - 20, 88, 48);
 
-  let title = '잠시만요';
-  let line1 = '안정되면 넣을 곳을 알려 드려요';
-  let line2 = '';
-  if (!measuring && chosen) {
-    const l = chosen.line;
-    const need = needOf(l);
-    title = l.customer;
-    line1 = need > 1 ? `${tile.name} ${fmt(l.quantity)}미 · 박스 ${need}개 중 ${savesOf(records, l.itemId) + 1}번째` : `${tile.name} ${fmt(l.quantity)}미`;
+  // 선택된 고객 카드: 번호 · 고객명 · 담을게요 한 줄, 상품·수량과 요구를 다음 줄에 나란히
+  const line = !measuring && chosen ? chosen.line : null;
+  const boxNo = line ? boxNoOf(line, savesOf(records, line.itemId)) : null;
+  const need = line ? needOf(line) : 1;
+  const title = line ? line.customer : '무게를 재는 중…';
+  const nameFont = fitFontPx(title, REC_INNER_W - 14 - 14 - BTN_W - 110, 46, 26);
+  const badgeSz = Math.round(nameFont * 1.2); // 번호 칸 높이 = 고객명 글자 한 줄 높이
+
+  const prodText = line ? `${tile.name} ${fmt(line.quantity)}미` : tile.name;
+  const boxText = line && need > 1 ? `박스 ${savesOf(records, line.itemId) + 1}/${need}` : '';
+  let reqText = '안정되면 알려 드려요';
+  if (chosen && line) {
     const per = `마리당 평균 ${fmt(chosen.avgG)}g`;
-    const want = l.size ? `${l.size.minG != null ? fmt(l.size.minG) : ''}~${l.size.maxG != null ? fmt(l.size.maxG) : ''}g` : '';
-    line2 = chosen.fit === 'ok' ? `${per} · 요구 ${want} 맞음 ✓` : chosen.fit === 'free' ? `${per} · 요구 없음` : `${per} · 요구 ${want}보다 ${fmt(chosen.diffG)}g ${chosen.avgG < (l.size?.minG ?? 0) ? '작아요' : '커요'}`;
+    const spec = sizeText(line.size);
+    if (chosen.fit === 'ok') reqText = `${per} · ${spec} 맞음 ✓`;
+    else if (chosen.fit === 'free') reqText = `${per} · ${spec}`;
+    else reqText = `⚠ ${per} · ${spec}보다 ${fmt(chosen.diffG)}g ${chosen.avgG < (line.size?.minG ?? 0) ? '작아요' : '커요'}`;
   }
-  const nameFont = fitFontPx(title, textW, Math.min(56, Math.floor(boxSize / 1.45) + 8), 28);
+  const prodFont = fitFontPx(prodText, REC_INNER_W * 0.4, 24, 16);
+  const used = estimateEm(prodText) * prodFont + 32 + 10 + (boxText ? estimateEm(boxText) * 22 + 32 + 10 : 0) + (line && boxNo == null ? 120 : 0);
+  const reqFont = fitFontPx(reqText, REC_INNER_W - used - 32, 24, 15);
+  const reqChip = measuring || !chosen ? 'bg-slate-200 text-slate-600' : chosen.fit === 'ok' ? 'bg-[#dcfce7] text-[#166534]' : chosen.fit === 'bad' ? 'bg-[#fef3c7] text-[#92400e]' : 'bg-slate-100 text-slate-700';
 
   return (
     <>
-      <PadTop title={`${tile.name}${chosen && !measuring ? ` · ${chosen.line.customer}` : ''}`} color={color} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
-      <PadBody className="flex flex-col gap-6">
-        <div className="flex flex-none gap-6" style={{ height: topH }}>
-          <div className="flex w-[480px] flex-none flex-col justify-center gap-[18px] rounded-3xl border-[3px] border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between gap-[10px]">
+      <PadTop title={`${tile.name}${line ? ` · ${line.customer}` : ''}`} color={color} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
+      <PadBody className="flex flex-col gap-[14px]">
+        <div className="flex flex-none gap-6" style={{ height: TOP_H }}>
+          <div className="flex flex-none flex-col justify-between rounded-3xl border-[3px] border-slate-200 bg-white p-4" style={{ width: WEIGHT_W }}>
+            <div className="flex h-[44px] items-center gap-2">
               <span className="text-[24px] text-slate-500">무게</span>
-              <span className={`inline-flex items-center rounded-full px-4 pb-[calc(.25rem+.12em)] pt-1 text-[22px] font-bold ${measuring ? 'bg-slate-100 text-slate-500' : 'bg-[#dcfce7] text-[#166534]'}`}>
-                {measuring ? '재는 중…' : '✓ 안정됨'}
+              <span className={`${CHIP} text-[22px] ${manual ? 'bg-[#fef3c7] text-[#92400e]' : measuring ? 'bg-slate-100 text-slate-500' : 'bg-[#dcfce7] text-[#166534]'}`}>
+                {manual ? '✎ 직접 입력' : measuring ? '재는 중…' : '✓ 안정됨'}
               </span>
+              <div className="flex-1" />
+              <button
+                type="button"
+                onClick={onManual}
+                className={`inline-flex h-[44px] flex-none items-center whitespace-nowrap rounded-xl border-[3px] bg-white px-3 pb-[.12em] text-[22px] font-bold leading-none ${manual ? 'border-[#003057] text-[#003057]' : 'border-slate-400 text-slate-700'}`}
+              >
+                {manual ? '고치기' : '직접 입력'}
+              </button>
+              {manual && (
+                <button type="button" onClick={onCancelManual} className="inline-flex h-[44px] flex-none items-center whitespace-nowrap rounded-xl border-[3px] border-slate-400 bg-white px-3 pb-[.12em] text-[22px] font-bold leading-none text-slate-700">
+                  취소
+                </button>
+              )}
             </div>
             <div className="whitespace-nowrap font-black leading-none tabular-nums" style={{ fontSize: weightFont }}>
               {weightText}
-              <small className="ml-[10px] font-bold text-slate-700" style={{ fontSize: weightFont * 0.36 }}>g</small>
+              <small className="ml-[8px] font-bold text-slate-700" style={{ fontSize: weightFont * 0.36 }}>g</small>
             </div>
           </div>
           <div
-            className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[14px] rounded-[26px] border-4 px-6 py-5 ${measuring ? 'border-slate-300 bg-slate-100' : warn ? 'border-[#f59e0b] bg-[#fffbeb]' : 'border-[#003057] bg-[#e8eef4]'}`}
+            className={`flex min-h-0 min-w-0 flex-1 flex-col justify-between rounded-[26px] border-4 px-[18px] py-[14px] ${measuring ? 'border-slate-300 bg-slate-100' : warn ? 'border-[#f59e0b] bg-[#fffbeb]' : 'border-[#003057] bg-[#e8eef4]'}`}
           >
-            <div className={`flex-none text-[24px] font-bold leading-tight ${measuring ? 'text-slate-500' : warn ? 'text-[#b45309]' : 'text-[#003057]'}`}>
-              {measuring ? '무게를 재는 중이에요' : warn ? '⚠ 요구와 달라요 · 이 고객이 아니면 아래에서 바꾸세요' : '박스에 넣고 저울에서 내리세요'}
-            </div>
-            <div className="flex min-h-0 flex-1 items-center gap-6">
-              <div
-                className={`flex flex-none flex-col items-center justify-center rounded-3xl text-white ${measuring ? 'bg-slate-400' : warn ? 'bg-[#b45309]' : 'bg-[#003057]'}`}
-                style={{ width: boxSize, height: boxSize }}
+            <div className="flex items-center gap-[14px]">
+              <span
+                className={`flex flex-none items-center justify-center gap-[2px] rounded-xl px-3 font-black leading-none text-white ${measuring ? 'bg-slate-400' : warn ? 'bg-[#b45309]' : 'bg-[#003057]'}`}
+                style={{ height: badgeSz, minWidth: badgeSz, paddingBottom: Math.round(badgeSz * 0.06) }}
               >
-                <b className="font-black leading-none" style={{ fontSize: Math.round(boxSize * 0.6) }}>
-                  {measuring ? '?' : chosen ? (boxNoOf(chosen.line, savesOf(records, chosen.line.itemId)) ?? '?') : '?'}
-                </b>
-                <span className="text-[26px]">{!measuring && chosen && boxNoOf(chosen.line, savesOf(records, chosen.line.itemId)) == null ? '박스 미정' : '번 박스'}</span>
+                <b style={{ fontSize: Math.round(badgeSz * 0.62) }}>{measuring ? '?' : (boxNo ?? '?')}</b>
+                {!measuring && boxNo != null && <span style={{ fontSize: Math.round(badgeSz * 0.34) }}>번</span>}
+              </span>
+              <div className={`min-w-0 flex-1 font-black leading-[1.2] ${measuring ? 'text-slate-500' : ''}`} style={{ fontSize: nameFont }}>
+                {title}
               </div>
-              <div className="flex min-w-0 flex-1 flex-col justify-center gap-[6px]">
-                <div className={`font-black leading-[1.3] ${measuring ? 'text-slate-500' : ''}`} style={{ fontSize: measuring ? Math.min(nameFont, 44) : nameFont }}>
-                  {title}
-                </div>
-                <div className={`leading-[1.3] ${measuring ? 'text-slate-500' : 'text-slate-700'}`} style={{ fontSize: fitFontPx(line1, textW, 28, 20) }}>
-                  {line1}
-                </div>
-                {line2 && (
-                  <div className={`leading-[1.3] font-bold ${chosen?.fit === 'ok' ? 'text-[#15803d]' : chosen?.fit === 'bad' ? 'text-[#b45309]' : 'text-slate-700'}`} style={{ fontSize: fitFontPx(line2, textW, 28, 20) }}>
-                    {line2}
-                  </div>
-                )}
-              </div>
+              <button
+                type="button"
+                disabled={measuring}
+                onClick={onConfirm}
+                className={`flex flex-none items-center justify-center rounded-2xl border-[3px] pb-[.09em] text-[34px] font-black leading-none ${
+                  measuring ? 'border-slate-300 bg-slate-300 text-slate-500' : warn ? 'border-[#b45309] bg-white text-[#b45309]' : 'border-[#003057] bg-white text-[#003057]'
+                }`}
+                style={{ width: BTN_W, height: 72 }}
+              >
+                담을게요
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={measuring}
-              onClick={onConfirm}
-              className={`flex w-full flex-none items-center justify-center rounded-3xl border-[3px] pb-[.12em] font-black leading-none ${
-                measuring ? 'border-slate-300 bg-slate-300 text-slate-500' : warn ? 'border-[#b45309] bg-white text-[#b45309]' : 'border-[#003057] bg-white text-[#003057]'
-              }`}
-              style={{ height: btnH, fontSize: btnH >= 100 ? 44 : 38 }}
-            >
-              담을게요
-            </button>
+            <div className="flex items-center gap-[10px]">
+              <span className={`${CHIP} bg-[#003057] text-white`} style={{ fontSize: prodFont }}>
+                {prodText}
+              </span>
+              {boxText && <span className={`${CHIP} border-2 border-slate-400 bg-white text-[22px] text-slate-700`}>{boxText}</span>}
+              {line && boxNo == null && <span className={`${CHIP} border-2 border-slate-400 bg-white text-[22px] text-slate-700`}>박스 미정</span>}
+              <span className={`${CHIP} ${reqChip}`} style={{ fontSize: reqFont }}>
+                {reqText}
+              </span>
+            </div>
           </div>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
-          <div className="h-9 flex-none text-[24px] leading-[1.3] text-slate-500">
-            다른 고객에게 저장 · {others.length}곳{finished.length > 0 && <span className="ml-2 text-[20px] text-slate-400">(끝난 {finished.length}곳은 회색)</span>}
+        <div className="flex min-h-0 flex-1 flex-col gap-[6px]">
+          <div className="h-[34px] flex-none text-[22px] leading-[1.5] text-slate-500">
+            다른 고객에게 저장 · {others.length}곳 · 왼쪽 숫자는 박스 번호{finished.length > 0 && <span className="ml-2 text-[20px] text-slate-400">(끝난 {finished.length}곳은 회색)</span>}
           </div>
-          <div className={measuring ? 'opacity-45' : ''} style={{ height: gridH }}>
-            <CustomerGrid items={items} width={1284} height={gridH} onPick={measuring ? undefined : onPick} />
+          <div className={measuring ? 'opacity-45' : ''} style={{ height: GRID_H }}>
+            <CustomerGrid items={items} width={1284} height={GRID_H} onPick={measuring ? undefined : onPick} />
           </div>
         </div>
       </PadBody>
@@ -308,7 +355,7 @@ export function PlacedScreen({ tile, line, record, undoSeconds, onUndo }: {
     <div className="absolute inset-0 z-30 flex flex-col bg-[#16a34a] text-white">
       <style>{'@keyframes pad-undo-timer{from{transform:scaleX(1)}to{transform:scaleX(0)}}'}</style>
       <div className="flex h-[104px] flex-none items-center justify-center gap-5 bg-[#14532d] text-[50px] font-black leading-none">
-        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#4ade80] text-[42px] text-[#14532d]">✓</span>
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#4ade80] pb-[.1em] text-[42px] leading-none text-[#14532d]">✓</span>
         담았어요
         <small className="ml-2 text-[34px] font-bold text-[#bbf7d0]">{tile.name}</small>
       </div>
@@ -325,7 +372,10 @@ export function PlacedScreen({ tile, line, record, undoSeconds, onUndo }: {
             <span className="flex h-[84px] items-center rounded-[18px] bg-[#14532d] px-[26px] pb-[.08em] text-[38px] font-bold leading-none">{tile.name} {progress}</span>
             <span className="flex h-[84px] items-center rounded-[18px] bg-white px-[26px] pb-[.08em] text-[50px] font-black leading-none text-[#14532d]">{fmt(record.grams)}g</span>
           </div>
-          <div className="self-start rounded-[14px] bg-[#fef3c7] px-5 py-2 text-[30px] font-bold leading-[1.3] text-[#92400e]">시험 중이라 저장되지 않았어요</div>
+          <div className="self-start rounded-[14px] bg-[#fef3c7] px-5 py-2 text-[30px] font-bold leading-[1.3] text-[#92400e]">
+            {record.manual && <div>✎ 직접 입력한 무게예요</div>}
+            <div>시험 중이라 저장되지 않았어요</div>
+          </div>
         </div>
       </div>
       <div className="flex h-[112px] flex-none items-center justify-center">

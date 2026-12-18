@@ -7,19 +7,22 @@ import { groupTiles, orderTiles, type ProductTile, type WeighLine } from '@/lib/
 import { boxNoOf, isLineDone, isTileDone, openLines, rankLines, savesOf, type WeighRecord } from '@/lib/weighing/session';
 import { PadStage } from './pad-stage';
 import { PadTools } from './pad-tools';
-import { HelpSheet, PadTop } from './pad-ui';
-import { ProductPick } from './product-pick';
+import { HelpSheet, PadSettingsContext, PadTop } from './pad-ui';
+import { PagerButtons, ProductPick } from './product-pick';
 import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen } from './weigh-screens';
+import { WeightPad } from './weight-pad';
 
 type Screen = { name: 'pick' } | { name: 'wait'; key: string } | { name: 'placed'; key: string; recordId: number; afterDone: boolean } | { name: 'done'; key: string };
 
 // 계량대 패드 본체. 저장(DB)은 아직 없어서 담은 기록은 이 화면 안에서만 들고 있다(새로고침하면 사라진다).
-export function WeighingClient({ lines }: { lines: WeighLine[] }) {
+export function WeighingClient({ lines, settingsHref }: { lines: WeighLine[]; settingsHref: string | null }) {
   const scale = useFakeScale();
   const [screen, setScreen] = useState<Screen>({ name: 'pick' });
   const [page, setPage] = useState(0);
   const [records, setRecords] = useState<WeighRecord[]>([]);
   const [pickId, setPickId] = useState<string | null>(null); // 추천 대신 직접 고른 고객
+  const [manualG, setManualG] = useState<number | null>(null); // 저울 대신 손으로 넣은 무게
+  const [padOpen, setPadOpen] = useState(false); // 무게 입력 숫자 패드
   const [undoSeconds, setUndoSeconds] = useState(10);
   const [helpOpen, setHelpOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -51,14 +54,18 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
   // 현재 화면의 저울·추천 상태
   const tile = screen.name === 'pick' ? undefined : tileOf(screen.key);
   const open = tile ? openLines(tile, records) : [];
-  const hasFish = scale.connected && scale.weightG >= ZERO_CHECK_G;
-  const phase = !hasFish ? 'idle' : scale.stable ? 'rec' : 'measuring';
-  const ranked = hasFish ? rankLines(open, scale.weightG) : [];
+  const manual = manualG !== null; // 손으로 넣은 무게가 있으면 저울 값보다 우선한다(저울이 끊겨도 쓸 수 있다)
+  const hasFish = manual || (scale.connected && scale.weightG >= ZERO_CHECK_G);
+  const phase = !hasFish ? 'idle' : manual || scale.stable ? 'rec' : 'measuring';
+  const weightG = manual ? manualG : scale.weightG;
+  const ranked = hasFish ? rankLines(open, weightG) : [];
   const chosen = ranked.find((r) => r.line.itemId === pickId) ?? ranked[0] ?? null;
 
   const goHome = () => {
     clearPlacedTimer();
     scale.remove();
+    setManualG(null);
+    setPadOpen(false);
     setPickId(null);
     setScreen({ name: 'pick' });
   };
@@ -69,6 +76,7 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
       return;
     }
     scale.remove();
+    setManualG(null);
     setPickId(null);
     setScreen(isTileDone(target, records) ? { name: 'done', key: target.key } : { name: 'wait', key: target.key });
   };
@@ -76,11 +84,12 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
   const save = (line: WeighLine, grams: number) => {
     if (screen.name !== 'wait') return;
     const saves = savesOf(records, line.itemId);
-    const record: WeighRecord = { id: nextId.current++, itemId: line.itemId, grams, boxNo: boxNoOf(line, saves) ?? 0 };
+    const record: WeighRecord = { id: nextId.current++, itemId: line.itemId, grams, boxNo: boxNoOf(line, saves) ?? 0, manual };
     const nextRecords = [...records, record];
     const afterDone = openLines(tile as ProductTile, nextRecords).length === 0;
     setRecords(nextRecords);
     scale.remove(); // 담고 나면 저울은 비어 있는 것으로 본다(실제 저울에서는 생선을 내릴 때까지 기다린다: PR 5)
+    setManualG(null);
     setPickId(null);
     setScreen({ name: 'placed', key: screen.key, recordId: record.id, afterDone });
     clearPlacedTimer();
@@ -90,11 +99,19 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
 
   // 안정된 무게가 있을 때만 담는다. 안정되기 전에 내리면(phase가 measuring) 그냥 취소다.
   const confirm = () => {
-    if (phase === 'rec' && chosen) save(chosen.line, scale.weightG);
+    if (phase === 'rec' && chosen) save(chosen.line, weightG);
   };
+  // 손으로 넣은 무게는 "내리는" 동작이 없어서 담을게요를 눌러야 담긴다.
   const takeOff = () => {
+    if (manual) return;
     if (screen.name === 'wait' && phase === 'rec' && chosen) save(chosen.line, scale.weightG);
     else scale.remove();
+  };
+
+  const enterManual = (grams: number) => {
+    setManualG(grams);
+    setPadOpen(false);
+    setPickId(null);
   };
 
   const undo = () => {
@@ -104,7 +121,8 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
     setRecords((list) => list.filter((r) => r.id !== screen.recordId));
     if (record) {
       setPickId(record.itemId);
-      scale.put(record.grams); // 되돌리면 그 생선이 다시 저울에 올라간 것처럼 본다
+      if (record.manual) setManualG(record.grams); // 손으로 넣은 무게는 그 값을 그대로 되살린다
+      else scale.put(record.grams); // 되돌리면 그 생선이 다시 저울에 올라간 것처럼 본다
     }
     setScreen({ name: 'wait', key: screen.key });
   };
@@ -116,6 +134,7 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
       return;
     }
     setPickId(null);
+    setManualG(null);
     scale.put(fakeWeightG(target, kind));
   };
 
@@ -123,6 +142,8 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
     clearPlacedTimer();
     scale.remove();
     setRecords([]);
+    setManualG(null);
+    setPadOpen(false);
     setPickId(null);
     setScreen({ name: 'pick' });
   };
@@ -131,8 +152,13 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
   if (screen.name === 'pick' || !tile) {
     view = (
       <>
-        <PadTop title={null} scaleConnected={scale.connected} onHelp={() => setHelpOpen(true)} />
-        <ProductPick ordered={ordered} records={records} page={page} onPage={setPage} onOpen={openTile} />
+        <PadTop
+          title={null}
+          scaleConnected={scale.connected}
+          onHelp={() => setHelpOpen(true)}
+          extra={<PagerButtons ordered={ordered} records={records} page={page} onPage={setPage} />}
+        />
+        <ProductPick ordered={ordered} records={records} page={page} onOpen={openTile} />
       </>
     );
   } else if (screen.name === 'done') {
@@ -149,6 +175,7 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
         scaleConnected={scale.connected}
         weightG={scale.weightG}
         zeroCheck={scale.connected && scale.weightG > 0 && scale.weightG < ZERO_CHECK_G}
+        onManual={() => setPadOpen(true)}
         onBack={goHome}
         onHelp={() => setHelpOpen(true)}
       />
@@ -159,13 +186,19 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
         tile={tile}
         records={records}
         phase={phase}
-        weightG={scale.weightG}
+        weightG={weightG}
+        manual={manual}
         ranked={ranked}
         chosen={phase === 'rec' ? chosen : null}
         finished={tile.lines.filter((l) => isLineDone(l, records))}
         scaleConnected={scale.connected}
         onPick={setPickId}
         onConfirm={confirm}
+        onManual={() => setPadOpen(true)}
+        onCancelManual={() => {
+          setManualG(null);
+          setPickId(null);
+        }}
         onBack={goHome}
         onHelp={() => setHelpOpen(true)}
       />
@@ -173,10 +206,11 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
   }
 
   return (
-    <>
+    <PadSettingsContext.Provider value={settingsHref}>
       <PadStage>
         {view}
         {toast && <div className="absolute bottom-6 left-6 z-50 rounded-2xl bg-slate-900/90 px-6 py-4 text-[26px] font-bold text-white">{toast}</div>}
+        {padOpen && tile && screen.name === 'wait' && <WeightPad productName={tile.name} onConfirm={enterManual} onClose={() => setPadOpen(false)} />}
         {helpOpen && <HelpSheet onClose={() => setHelpOpen(false)} />}
       </PadStage>
       <PadTools
@@ -190,6 +224,6 @@ export function WeighingClient({ lines }: { lines: WeighLine[] }) {
         onToggleScale={() => scale.setConnected(!scale.connected)}
         onReset={reset}
       />
-    </>
+    </PadSettingsContext.Provider>
   );
 }
