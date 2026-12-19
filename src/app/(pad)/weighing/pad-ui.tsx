@@ -143,7 +143,7 @@ export function HelpSheet({ onClose }: { onClose: () => void }) {
         {modeLabel ? (
           <div className="rounded-2xl bg-[#fef3c7] px-5 py-3 text-[26px] font-bold text-[#92400e]">지금은 {modeLabel} 상태라 담아도 저장되지 않아요</div>
         ) : (
-          <div className="rounded-2xl bg-[#dcfce7] px-5 py-3 text-[26px] font-bold text-[#166534]">직접 입력한 무게는 담으면 바로 저장돼요</div>
+          <div className="rounded-2xl bg-[#dcfce7] px-5 py-3 text-[26px] font-bold text-[#166534]">직접 입력한 무게는 입력하면 라벨이 나오고, 담으면 저장돼요</div>
         )}
         <div className="flex flex-wrap gap-3 text-[24px] font-bold">
           <span className="rounded-full bg-[#dcfce7] px-5 pb-[calc(.5rem+.12em)] pt-2 text-[#166534]">초록 · 저장됐어요</span>
