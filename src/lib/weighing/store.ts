@@ -5,6 +5,7 @@ import type { WeighRecord } from './session';
 
 export const MAX_SAVE_GRAMS = 99_999; // 직접 입력 숫자 패드와 같은 상한(weighings.grams 제약과도 같다)
 export const MAX_BOX_NO = 999;
+export const MAX_PIECES = 999;
 
 // 저장할 무게가 맞는 값인지. 맞으면 null, 아니면 화면에 보일 문장.
 export function checkGrams(grams: unknown): string | null {
@@ -18,6 +19,13 @@ export function checkBoxNo(boxNo: unknown): string | null {
   return null;
 }
 
+// 바구니째 잰 마리 수: 없음(null)이거나 1~999의 정수.
+export function checkPieces(pieces: unknown): string | null {
+  if (pieces === null) return null;
+  if (typeof pieces !== 'number' || !Number.isInteger(pieces) || pieces < 1 || pieces > MAX_PIECES) return `마리 수는 1~${MAX_PIECES}마리 사이여야 해요.`;
+  return null;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
@@ -28,6 +36,8 @@ export interface WeighingRow {
   grams: number;
   box_no: number;
   manual: boolean;
+  pieces: number | null;
+  closes_line: boolean;
   product_name: string;
   created_at: string;
   label_printed_at: string | null; // 비어 있으면 라벨이 프린터로 나간 적이 없다
@@ -38,7 +48,7 @@ export function recordsFromRows(rows: WeighingRow[], knownItemIds: Set<string>):
   const records: WeighRecord[] = [];
   for (const row of rows) {
     if (!row.order_item_id || !knownItemIds.has(row.order_item_id)) continue;
-    records.push({ id: row.id, itemId: row.order_item_id, grams: row.grams, boxNo: row.box_no, manual: row.manual });
+    records.push({ id: row.id, itemId: row.order_item_id, grams: row.grams, boxNo: row.box_no, manual: row.manual, pieces: row.pieces, closes: row.closes_line });
   }
   return records;
 }
@@ -47,7 +57,7 @@ export function recordsFromRows(rows: WeighingRow[], knownItemIds: Set<string>):
 export function unprintedJobs(rows: WeighingRow[], knownItemIds: Set<string>): LabelJob[] {
   const jobs: LabelJob[] = [];
   for (const row of rows) {
-    if (row.label_printed_at !== null || !row.order_item_id || !knownItemIds.has(row.order_item_id)) continue;
+    if (row.label_printed_at !== null || row.pieces !== null || !row.order_item_id || !knownItemIds.has(row.order_item_id)) continue; // 바구니째 기록(마리 수가 있는 줄)은 라벨이 없다
     const measuredAt = Date.parse(row.created_at);
     if (Number.isNaN(measuredAt)) continue;
     jobs.push({ id: row.id, product: row.product_name, grams: row.grams, measuredAt });

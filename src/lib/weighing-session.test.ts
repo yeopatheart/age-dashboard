@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProductTile, WeighLine } from './weighing/lines.ts';
 import { fakeWeightG } from './weighing/fake-weight.ts';
-import { boxNoOf, customersLeft, fitOf, isTileDone, leftOf, progressPct, rankLines, sizeText, kgText, type WeighRecord } from './weighing/session.ts';
+import { boxNoOf, customersLeft, fitOf, G_TOLERANCE, gPieces, gRangeText, gStatusOf, gTotalG, isLineDone, isTileDone, leftOf, progressPct, rankLines, sizeText, kgText, type WeighRecord } from './weighing/session.ts';
 
 function line(id: string, dailyId: string, quantity: number, boxes: number[], size: WeighLine['size'] = null): WeighLine {
   return { itemId: id, dailyId, customer: dailyId, product: '활전갱이', unit: 'mi', quantity, boxes, size };
@@ -11,7 +11,10 @@ function tile(lines: WeighLine[]): ProductTile {
   return { key: '활전갱이|mi', name: '활전갱이', unit: 'mi', lines };
 }
 function rec(itemId: string, id = '1'): WeighRecord {
-  return { id, itemId, grams: 1000, boxNo: 1, manual: false };
+  return { id, itemId, grams: 1000, boxNo: 1, manual: false, pieces: null, closes: false };
+}
+function gRec(itemId: string, id: string, grams: number, pieces: number | null = null, closes = false): WeighRecord {
+  return { id, itemId, grams, boxNo: 0, manual: true, pieces, closes };
 }
 
 test('left quantity and progress follow saved weighings', () => {
@@ -28,7 +31,6 @@ test('left quantity and progress follow saved weighings', () => {
 test('kg tile left is the whole order in grams until it is weighed', () => {
   const t: ProductTile = { key: '참쥐치|kg', name: '참쥐치', unit: 'kg', lines: [{ ...line('k', 'K', 3, [1]), unit: 'kg' }] };
   assert.equal(leftOf(t, []), 3000);
-  assert.equal(leftOf(t, [rec('k')]), 0);
 });
 
 test('boxNoOf walks the box list and sticks to the last one', () => {
@@ -92,4 +94,42 @@ test('kgText turns grams into kg with up to two decimals', () => {
   assert.equal(kgText(800), '0.8kg');
   assert.equal(kgText(0), '0kg');
   assert.equal(kgText(12345), '12.35kg');
+});
+
+const kgLine = (id: string, dailyId: string, quantity: number): WeighLine => ({ ...line(id, dailyId, quantity, [1]), unit: 'kg', product: '활고등어' });
+const kgTile = (lines: WeighLine[]): ProductTile => ({ key: '활고등어|kg', name: '활고등어', unit: 'kg', lines });
+
+test('a g-order line is done only when the worker closes it', () => {
+  const l = kgLine('k', 'K', 3);
+  const full = [gRec('k', 'r1', 3000)]; // 주문만큼 담았어도 아직 안 끝났다
+  assert.equal(isLineDone(l, full), false);
+  assert.equal(isLineDone(l, [gRec('k', 'r1', 3000, null, true)]), true);
+  assert.equal(isLineDone(l, [gRec('other', 'r2', 3000, null, true)]), false);
+});
+
+test('g-order left grams shrink as weights are saved and drop to zero when closed', () => {
+  const t = kgTile([kgLine('a', 'A', 3), kgLine('b', 'B', 2)]);
+  assert.equal(leftOf(t, []), 5000);
+  assert.equal(leftOf(t, [gRec('a', 'r1', 1200)]), 3800); // a 3000-1200 + b 2000
+  assert.equal(leftOf(t, [gRec('a', 'r1', 3500)]), 2000); // 주문보다 많이 담으면 그 줄 남은 양은 0(음수 없음)
+  assert.equal(leftOf(t, [gRec('a', 'r1', 1200, null, true)]), 2000); // 끝낸 줄은 남은 양에 안 센다
+  assert.equal(isTileDone(t, [gRec('a', 'r1', 1200, null, true), gRec('b', 'r2', 2000, null, true)]), true);
+});
+
+test('g-order totals and piece counts: basket uses the typed count, per-fish counts records', () => {
+  const rows = [gRec('a', 'r1', 500), gRec('a', 'r2', 480), gRec('b', 'r3', 3240, 12), gRec('b', 'r4', 1000, 4)];
+  assert.equal(gTotalG(rows, 'a'), 980);
+  assert.equal(gPieces(rows, 'a'), 2);
+  assert.equal(gTotalG(rows, 'b'), 4240);
+  assert.equal(gPieces(rows, 'b'), 16);
+});
+
+test('g-order status follows the tolerance around the order weight', () => {
+  assert.equal(G_TOLERANCE, 0.1);
+  assert.equal(gStatusOf(3000, 0, 0), 'none');
+  assert.equal(gStatusOf(3000, 2600, 3), 'less');
+  assert.equal(gStatusOf(3000, 2700, 3), 'ok'); // 경계(-10%)는 맞다
+  assert.equal(gStatusOf(3000, 3300, 3), 'ok'); // 경계(+10%)도 맞다
+  assert.equal(gStatusOf(3000, 3301, 3), 'more');
+  assert.equal(gRangeText(3000), '허용 2,700~3,300g');
 });

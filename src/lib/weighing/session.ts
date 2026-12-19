@@ -9,6 +9,8 @@ export interface WeighRecord {
   grams: number;
   boxNo: number; // 담은 박스 번호(모르면 0)
   manual: boolean; // 저울 값이 아니라 손으로 넣은 무게
+  pieces: number | null; // 바구니째 잰 g 주문의 마리 수. 한 마리씩·미 단위 주문은 null(건수가 마리 수)
+  closes: boolean; // 이 기록으로 그 고객 줄을 끝냈다(g 주문)
 }
 
 export const savesOf = (records: WeighRecord[], itemId: string): number => records.filter((r) => r.itemId === itemId).length;
@@ -16,7 +18,9 @@ export const savesOf = (records: WeighRecord[], itemId: string): number => recor
 // 이 줄을 재야 하는 횟수. 박스가 둘이면 두 번 올린다.
 export const needOf = (line: WeighLine): number => Math.max(1, line.boxes.length);
 
-export const isLineDone = (line: WeighLine, records: WeighRecord[]): boolean => savesOf(records, line.itemId) >= needOf(line);
+// 미 단위 줄은 박스 수만큼 담으면 끝나고, g 주문 줄은 사람이 "끝났어요"를 눌러 닫아야 끝난다(담은 무게가 주문과 같아도 마리를 더 담을 수 있다).
+export const isLineDone = (line: WeighLine, records: WeighRecord[]): boolean =>
+  line.unit === 'kg' ? records.some((r) => r.itemId === line.itemId && r.closes) : savesOf(records, line.itemId) >= needOf(line);
 
 export const openLines = (tile: ProductTile, records: WeighRecord[]): WeighLine[] => tile.lines.filter((l) => !isLineDone(l, records));
 
@@ -35,12 +39,38 @@ export function leftOf(tile: ProductTile, records: WeighRecord[]): number {
   let sum = 0;
   for (const line of tile.lines) {
     if (tile.unit === 'kg') {
-      if (savesOf(records, line.itemId) === 0) sum += line.quantity * 1000;
+      if (!isLineDone(line, records)) sum += Math.max(0, gGoalG(line) - gTotalG(records, line.itemId));
     } else {
       sum += (line.quantity * Math.max(0, needOf(line) - savesOf(records, line.itemId))) / needOf(line);
     }
   }
   return Math.round(sum * 10) / 10;
+}
+
+// ───────── g 주문(무게로 받은 주문) ─────────
+export const gGoalG = (line: WeighLine): number => Math.round(line.quantity * 1000);
+export const gTotalG = (records: WeighRecord[], itemId: string): number => records.filter((r) => r.itemId === itemId).reduce((sum, r) => sum + r.grams, 0);
+// 담은 마리 수: 바구니째는 적은 마리 수의 합, 한 마리씩은 건수.
+export const gPieces = (records: WeighRecord[], itemId: string): number =>
+  records.filter((r) => r.itemId === itemId).reduce((sum, r) => sum + (r.pieces ?? 1), 0);
+
+// 담은 무게가 주문에서 이만큼(비율) 벗어나도 "주문에 맞아요"로 본다. 현장 기준이 정해지면 이 값만 바꾼다(시작값 ±10%).
+export const G_TOLERANCE = 0.1;
+
+export type GStatus = 'none' | 'less' | 'ok' | 'more';
+
+// 이 고객 줄의 담은 무게 상태: 아직 없음 · 더 담아요(적음) · 주문에 맞아요 · 주문보다 많아요.
+export function gStatusOf(goalG: number, totalG: number, count: number): GStatus {
+  if (count === 0) return 'none';
+  if (totalG < goalG * (1 - G_TOLERANCE)) return 'less';
+  if (totalG > goalG * (1 + G_TOLERANCE)) return 'more';
+  return 'ok';
+}
+
+// 한 줄을 끝낼 때 주문과 얼마나 다른가를 말로(맞으면 null).
+export function gRangeText(goalG: number): string {
+  const g = (n: number): string => Math.round(n).toLocaleString('ko-KR');
+  return `허용 ${g(goalG * (1 - G_TOLERANCE))}~${g(goalG * (1 + G_TOLERANCE))}g`;
 }
 
 export const customersLeft = (tile: ProductTile, records: WeighRecord[]): number =>
