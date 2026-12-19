@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fakeWeightG } from '@/lib/weighing/fake-weight';
 import { useFakeScale, ZERO_CHECK_G } from '@/lib/weighing/fake-scale';
 import { groupTiles, orderTiles, type ProductTile, type WeighLine } from '@/lib/weighing/lines';
@@ -23,6 +23,12 @@ type Screen = { name: 'pick' } | { name: 'wait'; key: string } | { name: 'placed
 const MODE_LABEL = { live: null, past: '연습 · 지난 날짜', missing: 'DB 업데이트 필요' } as const;
 
 type SaveMap = Record<string, 'saving' | 'saved' | 'failed'>;
+
+// 라벨이 프린터로 나갔고(printed) 기록도 서버에 저장됐을(saved) 때만 "나감" 표시를 기록에 남긴다.
+// 라벨은 무게를 확정할 때 먼저 나가므로, 저장보다 먼저 나갔으면 저장이 끝난 뒤에 남긴다.
+function markIfBoth(id: string, printed: Set<string>, saved: Set<string>) {
+  if (printed.has(id) && saved.has(id)) void markLabelPrinted(id).catch(() => undefined); // 못 남겨도 라벨은 나간 것이다: 다음 접속 때 "안 뽑힌 라벨"로 한 번 더 물을 뿐이다
+}
 
 // 계량대 패드 본체. 오늘 주문에서 직접 입력한 무게는 담는 순간 서버에 저장하고(되돌리기도 서버에 반영), 가짜 저울 무게와 지난 날짜는 이 화면 안에서만 들고 있다.
 // 저장은 뒤에서 순서대로 보낸다: 화면은 기다리지 않고, 실패한 건은 "저장 안 됨" 띠에 남겨 다시 저장할 수 있다.
@@ -49,17 +55,27 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
   const saveChain = useRef<Promise<void>>(Promise.resolve()); // 서버 요청을 순서대로 보낸다(담고 곧바로 되돌려도 저장이 먼저 간다)
   const placedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { printer, snap } = usePrinter();
-  const measuredAt = useRef(new Map<string, number>()); // 기록 id → 잰 시각(ms). 라벨에 찍힌다
-  const undone = useRef(new Set<string>()); // 되돌린 기록: 그 라벨은 대기열에 세우지 않는다
+  const undone = useRef(new Set<string>()); // 되돌린 기록: "나감" 표시를 남기지 않는다
+  const pendingLabel = useRef<LabelJob | null>(null); // 무게를 확정하면서 이미 줄 세운 라벨(아직 담기 전). 담으면 그 기록의 라벨이 된다
+  const printedIds = useRef(new Set<string>()); // 프린터로 나간 라벨
+  const savedIds = useRef(new Set(initialRecords.map((r) => r.id))); // 서버에 저장된 기록(처음 불러온 기록은 이미 저장돼 있다)
+  const peelUntil = useRef(0); // "라벨을 떼 주세요" 안내를 보여 주는 동안 다른 안내가 덮어쓰지 않게 한다(ms)
   const [skipRecovery, setSkipRecovery] = useState(false); // "안 뽑힌 라벨" 안내를 이번에는 그만둔다
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((message: string, ms = 2200) => {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), ms);
+  }, []);
   useEffect(() => {
     printer.setSettings(labelSettings);
     printer.setOnPrinted((id) => {
-      void markLabelPrinted(id).catch(() => undefined); // 못 남겨도 라벨은 나간 것이다: 다음 접속 때 "안 뽑힌 라벨"로 한 번 더 물을 뿐이다
+      printedIds.current.add(id);
+      markIfBoth(id, printedIds.current, savedIds.current);
+      if (pendingLabel.current?.id === id && new Date().getTime() > peelUntil.current) showToast('✓ 라벨 나왔어요 · 생선에 붙여 주세요', 3000); // 아직 담기 전: 담았어요 화면이 없으니 여기서 알린다
     });
     return () => printer.setOnPrinted(null);
-  }, [printer, labelSettings]);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  }, [printer, labelSettings, showToast]);
   useEffect(
     () => () => {
       if (placedTimer.current) clearTimeout(placedTimer.current);
@@ -72,28 +88,35 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
   const ordered = orderTiles(tiles, (t) => isTileDone(t, records));
   const tileOf = (key: string): ProductTile | undefined => tiles.find((t) => t.key === key);
 
-  const showToast = (message: string, ms = 2200) => {
-    setToast(message);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(''), ms);
-  };
   const enqueue = (task: () => Promise<void>) => {
     saveChain.current = saveChain.current.then(task).catch(() => undefined);
   };
   // 한 건을 서버에 저장한다. 실패하면 'failed'로 남겨 다시 저장할 수 있게 한다(화면의 기록은 그대로 둔다).
-  // 저장에 성공한 뒤에 라벨을 출력 대기열에 세운다(저장이 먼저, 출력이 나중: 프린터가 꺼져 있어도 저장은 막히지 않는다).
+  // 라벨은 무게를 확정할 때 이미 줄 세웠으므로(enterManual) 여기서는 저장만 하고, 라벨이 나간 기록이면 "나감" 표시를 남긴다.
   const persist = (record: WeighRecord) => {
     setSaveMap((map) => ({ ...map, [record.id]: 'saving' }));
-    if (!measuredAt.current.has(record.id)) measuredAt.current.set(record.id, new Date().getTime());
     enqueue(async () => {
       const result = await saveWeighing({ id: record.id, orderItemId: record.itemId, grams: record.grams, boxNo: record.boxNo, manual: record.manual }).catch(() => ({ error: '인터넷이 끊겼어요' }));
       setSaveMap((map) => (record.id in map ? { ...map, [record.id]: result.error ? 'failed' : 'saved' } : map)); // 그 사이 되돌렸으면 건드리지 않는다
       if (result.error) showToast(result.error);
       else if (!undone.current.has(record.id)) {
-        const product = lines.find((l) => l.itemId === record.itemId)?.product ?? '';
-        printer.enqueue({ id: record.id, product, grams: record.grams, measuredAt: measuredAt.current.get(record.id) ?? new Date().getTime() });
+        savedIds.current.add(record.id);
+        markIfBoth(record.id, printedIds.current, savedIds.current);
       }
     });
+  };
+  // 확정한 무게의 라벨을 거둔다(무게를 고치거나 취소하거나 화면을 떠날 때). 이미 나갔으면 붙인 라벨을 떼라고 알린다.
+  const retireLabel = (message = '붙인 라벨은 떼 주세요'): boolean => {
+    const current = pendingLabel.current;
+    if (!current) return false;
+    pendingLabel.current = null;
+    printedIds.current.delete(current.id);
+    const peel = printer.cancel(current.id);
+    if (peel) {
+      peelUntil.current = new Date().getTime() + 6000;
+      showToast(message, 6000);
+    }
+    return peel;
   };
   const failed = records.filter((r) => saveMap[r.id] === 'failed');
   const retryFailed = () => failed.forEach((r) => persist(r));
@@ -136,6 +159,7 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
 
   const goHome = () => {
     clearPlacedTimer();
+    retireLabel();
     scale.remove();
     setManualG(null);
     setPadOpen(false);
@@ -148,6 +172,7 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
       showToast('g 주문 화면은 다음 업데이트에서 열려요');
       return;
     }
+    retireLabel();
     scale.remove();
     setManualG(null);
     setPickId(null);
@@ -157,8 +182,15 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
   const save = (line: WeighLine, grams: number) => {
     if (screen.name !== 'wait') return;
     const saves = savesOf(records, line.itemId);
-    const record: WeighRecord = { id: crypto.randomUUID(), itemId: line.itemId, grams, boxNo: boxNoOf(line, saves) ?? 0, manual };
-    if (shouldPersist(live, manual)) persist(record);
+    const pending = pendingLabel.current;
+    const matched = manual && pending !== null && pending.grams === grams ? pending : null; // 무게를 확정할 때 이미 나간(또는 줄 선) 라벨
+    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: line.itemId, grams, boxNo: boxNoOf(line, saves) ?? 0, manual };
+    if (shouldPersist(live, manual)) {
+      persist(record);
+      pendingLabel.current = null; // 그 라벨은 이제 이 기록의 것이다
+      // 라벨 없이 담는 경우(되돌린 무게를 그대로 다시 담을 때)에는 지금 줄 세운다.
+      if (!matched) printer.enqueue({ id: record.id, product: line.product, grams, measuredAt: new Date().getTime() });
+    }
     const nextRecords = [...records, record];
     const afterDone = openLines(tile as ProductTile, nextRecords).length === 0;
     setRecords(nextRecords);
@@ -182,10 +214,19 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
     else scale.remove();
   };
 
+  // 무게를 확정하는 순간(입력할게요) 라벨을 줄 세운다. 담을게요는 저장과 고객 배정이다.
+  // 같은 무게를 다시 확정하면 이미 나온 라벨을 그대로 쓰고, 다른 무게로 고치면 앞 라벨을 거두고 새로 뽑는다.
   const enterManual = (grams: number) => {
     setManualG(grams);
     setPadOpen(false);
     setPickId(null);
+    if (!tile || !shouldPersist(live, true)) return;
+    if (pendingLabel.current?.grams === grams) return;
+    const peeled = retireLabel('앞 라벨은 떼고, 새로 나오는 라벨을 붙여 주세요');
+    const job: LabelJob = { id: crypto.randomUUID(), product: tile.name, grams, measuredAt: new Date().getTime() };
+    pendingLabel.current = job;
+    printer.enqueue(job);
+    if (!peeled && snap.status === 'ready') showToast('라벨 보내는 중…', 3000);
   };
 
   const undo = () => {
@@ -219,6 +260,7 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
       showToast('올릴 고객이 없어요');
       return;
     }
+    retireLabel();
     setPickId(null);
     setManualG(null);
     scale.put(fakeWeightG(target, kind));
@@ -226,6 +268,7 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
 
   const reset = () => {
     clearPlacedTimer();
+    retireLabel();
     scale.remove();
     setRecords((list) => list.filter((r) => r.id in saveMap)); // 저장한 기록은 서버에 남아 있으므로 지우지 않고, 시험 기록만 지운다
     setManualG(null);
@@ -282,6 +325,7 @@ export function WeighingClient({ lines, initialRecords, unprinted, labelSettings
         onConfirm={confirm}
         onManual={() => setPadOpen(true)}
         onCancelManual={() => {
+          retireLabel();
           setManualG(null);
           setPickId(null);
         }}
