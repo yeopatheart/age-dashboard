@@ -21,7 +21,7 @@ export interface CustomerItem {
 const TONE: Record<CustomerItem['tone'], string> = { ok: 'text-[#15803d]', bad: 'text-[#b45309]', free: 'text-slate-500', done: 'text-slate-500' };
 const GRID_GAP = 10;
 
-function CustomerGrid({ items, width, height, onPick }: { items: CustomerItem[]; width: number; height: number; onPick?: (key: string) => void }) {
+export function CustomerGrid({ items, width, height, onPick }: { items: CustomerItem[]; width: number; height: number; onPick?: (key: string) => void }) {
   const n = Math.max(1, items.length);
   const cols = Math.min(6, Math.max(4, Math.ceil(n / 4)));
   const rows = Math.ceil(n / cols);

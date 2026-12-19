@@ -35,6 +35,8 @@ const MIGRATION_OF_TABLE: Record<string, string> = {
   packing_assign_history: '0080_packing_assign_history.sql',
   box_stock_events: '0081_box_stock.sql',
   weighings: '0084_weighings.sql', // 계량대 패드 무게 기록
+  weighing_g_orders: '0085_weighing_g_orders.sql', // weighings에 더한 열(pieces·closes_line)
+  weigh_methods: '0085_weighing_g_orders.sql', // 상품별 계량 방식(한 마리씩·바구니째)
 };
 
 // 오류가 "테이블 없음"이면 그 테이블 이름(못 읽으면 'unknown'), 아니면 null.
@@ -56,6 +58,8 @@ export function missingTable(error: unknown): string | null {
   if (/unit_price|seal_image/.test(message) && /does not exist|schema cache|Could not find/i.test(message)) return 'settlement_receipts';
   // 마이그레이션 0076이 sticker_presets에 더한 열(scope: 붙이는 곳)이 없을 때도 같은 안내를 한다.
   if (/sticker_presets\.scope|'scope' column|column "?scope"?/.test(message) && /does not exist|schema cache|Could not find/i.test(message)) return 'business_stickers';
+  // 마이그레이션 0085가 weighings에 더한 열(pieces, closes_line)이 없을 때도 같은 안내를 한다.
+  if (/closes_line|weighings\.pieces|column "?pieces"?/.test(message) && /does not exist|schema cache|Could not find/i.test(message)) return 'weighing_g_orders';
   if (!/Could not find the table|schema cache/i.test(message)) return null;
   return /'public\.([a-z_]+)'/.exec(message)?.[1] ?? 'unknown';
 }

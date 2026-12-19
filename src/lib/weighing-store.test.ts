@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBoxNo, checkGrams, isUuid, MAX_SAVE_GRAMS, recordsFromRows, shouldPersist, unprintedJobs, type WeighingRow } from './weighing/store.ts';
+import { checkBoxNo, checkGrams, checkPieces, isUuid, MAX_PIECES, MAX_SAVE_GRAMS, recordsFromRows, shouldPersist, unprintedJobs, type WeighingRow } from './weighing/store.ts';
 
-const row = (id: string, itemId: string | null, grams: number, boxNo: number, manual: boolean, printedAt: string | null = null): WeighingRow => ({
+const row = (id: string, itemId: string | null, grams: number, boxNo: number, manual: boolean, printedAt: string | null = null, pieces: number | null = null, closes = false): WeighingRow => ({
   id,
   order_item_id: itemId,
   grams,
   box_no: boxNo,
   manual,
+  pieces,
+  closes_line: closes,
   product_name: '활전갱이',
   created_at: '2026-12-18T09:30:00.000Z',
   label_printed_at: printedAt,
@@ -45,10 +47,12 @@ test('rows become records and rows of unknown items are dropped', () => {
     row('r2', 'gone', 900, 1, true),
     row('r3', null, 800, 1, false),
     row('r4', 'b', 500, 0, false),
+    row('r5', 'b', 3240, 0, true, null, 12, true),
   ];
   assert.deepEqual(recordsFromRows(rows, new Set(['a', 'b'])), [
-    { id: 'r1', itemId: 'a', grams: 1870, boxNo: 2, manual: true },
-    { id: 'r4', itemId: 'b', grams: 500, boxNo: 0, manual: false },
+    { id: 'r1', itemId: 'a', grams: 1870, boxNo: 2, manual: true, pieces: null, closes: false },
+    { id: 'r4', itemId: 'b', grams: 500, boxNo: 0, manual: false, pieces: null, closes: false },
+    { id: 'r5', itemId: 'b', grams: 3240, boxNo: 0, manual: true, pieces: 12, closes: true },
   ]);
 });
 
@@ -65,6 +69,17 @@ test('records whose label never went out can be printed again', () => {
     row('p2', 'a', 900, 1, true, '2026-12-18T09:31:00.000Z'), // 나감
     row('p3', 'gone', 700, 1, true), // 주문 줄이 사라짐
     row('p4', null, 600, 1, true),
+    row('p5', 'a', 3240, 0, true, null, 12), // 바구니째 기록은 라벨이 없다
   ];
   assert.deepEqual(unprintedJobs(rows, new Set(['a'])), [{ id: 'p1', product: '활전갱이', grams: 1870, measuredAt: Date.parse('2026-12-18T09:30:00.000Z') }]);
+});
+
+test('basket piece counts are whole numbers from 1 to the limit, or absent', () => {
+  assert.equal(checkPieces(null), null);
+  assert.equal(checkPieces(1), null);
+  assert.equal(checkPieces(MAX_PIECES), null);
+  assert.notEqual(checkPieces(0), null);
+  assert.notEqual(checkPieces(MAX_PIECES + 1), null);
+  assert.notEqual(checkPieces(2.5), null);
+  assert.notEqual(checkPieces('12'), null);
 });

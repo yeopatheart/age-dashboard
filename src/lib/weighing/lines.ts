@@ -11,6 +11,10 @@ export function weighUnitOf(unit: string): WeighUnit | null {
   return null;
 }
 
+// g 주문 상품을 재는 방식. 한 마리씩(큰 생선: 올릴 때마다 한 건, 마리마다 라벨) · 바구니째(작은 생선: 한 번에 합계 무게와 마리 수, 라벨 없음).
+export type WeighMethod = 'piece' | 'basket';
+export const isWeighMethod = (value: unknown): value is WeighMethod => value === 'piece' || value === 'basket';
+
 // 한 화면에 보이는 상품 칸 수. 수량 글자가 22px 기준보다 작아지면 이 값만 줄인다.
 export const TILES_PER_PAGE = 30;
 
