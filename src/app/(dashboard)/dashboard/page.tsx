@@ -4,6 +4,8 @@ import type { OrderItem, OrderRow } from '@/lib/orders';
 import { findChangedAfterPackingIgnoringRenames } from '@/lib/packing/server';
 import { normalizeMergeGroups } from '@/lib/box-merge';
 import { boxStatesOf, type LabelRow } from '@/lib/overview';
+import { sizeRangeOf } from '@/lib/weighing/lines';
+import { BoardWeightsProvider } from './board-weights';
 import { DashboardClient } from './dashboard-client';
 import { requireMenu } from '@/lib/permissions/access';
 import { fetchAll, selectAll } from '@/lib/supabase/fetch-all';
@@ -12,7 +14,7 @@ import { headers } from 'next/headers';
 import { todayKST } from '@/lib/order-date';
 import { stickerScopeOf, type BusinessSticker, type ItemSticker, type StickerPresetOption } from '@/lib/stickers';
 
-const ORDER_ITEM_COLUMNS = 'id, daily_business_id, product_sequence, product_id, product_name_raw, quantity, unit, secondary_weight_kg, measured_weight_kg, size_request, is_mulbong, has_aerator, is_packed, unshipped_quantity, unshipped_reason, change_status';
+const ORDER_ITEM_COLUMNS = 'id, daily_business_id, product_sequence, product_id, product_name_raw, quantity, unit, secondary_weight_kg, measured_weight_kg, size_request, size_spec, is_mulbong, has_aerator, is_packed, unshipped_quantity, unshipped_reason, change_status';
 
 // 주문 줄을 읽는다. 처음 입력 수량 열(0060)이 아직 없으면 그 열 없이 다시 읽는다 — 마이그레이션 적용 전에 배포해도 주문 목록이 열리고, 변경분만 보이지 않는다.
 async function loadOrderItemRows(supabase: Awaited<ReturnType<typeof createClient>>, dailyBusinessIds: string[]) {
@@ -190,6 +192,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         secondaryWeightKg: row.secondary_weight_kg ?? undefined,
         measuredWeightKg: row.measured_weight_kg == null ? undefined : Number(row.measured_weight_kg),
         sizeRequest: row.size_request ?? undefined,
+        sizeRange: sizeRangeOf(row.size_spec) ?? undefined,
         isMulbong: row.is_mulbong,
         hasAerator: row.has_aerator,
         isPacked: row.is_packed,
@@ -203,21 +206,23 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   });
 
   return (
-    <DashboardClient
-      rows={rows}
-      items={items}
-      allTerminals={allTerminals ?? []}
-      orderDate={orderDate}
-      unshippedReasons={settings.unshippedReasons}
-      allowPast={settings.allowPastOrderEdit}
-      highlights={(highlightRows ?? []).map((h) => ({ name: h.product_name, position: h.position }))}
-      highlightMemory={Object.fromEntries((highlightMemoryRows ?? []).map((m) => [m.product_name, m.slot]))}
-      stickers={stickers}
-      businessStickers={businessStickers}
-      stickerPresets={stickerPresets}
-      initialMobile={initialMobile}
-      productColors={Object.fromEntries(productRows.map((p) => [p.name, { fill: p.fill_color, border: p.border_color }]))}
-      today={today}
-    />
+    <BoardWeightsProvider orderDate={orderDate}>
+      <DashboardClient
+        rows={rows}
+        items={items}
+        allTerminals={allTerminals ?? []}
+        orderDate={orderDate}
+        unshippedReasons={settings.unshippedReasons}
+        allowPast={settings.allowPastOrderEdit}
+        highlights={(highlightRows ?? []).map((h) => ({ name: h.product_name, position: h.position }))}
+        highlightMemory={Object.fromEntries((highlightMemoryRows ?? []).map((m) => [m.product_name, m.slot]))}
+        stickers={stickers}
+        businessStickers={businessStickers}
+        stickerPresets={stickerPresets}
+        initialMobile={initialMobile}
+        productColors={Object.fromEntries(productRows.map((p) => [p.name, { fill: p.fill_color, border: p.border_color }]))}
+        today={today}
+      />
+    </BoardWeightsProvider>
   );
 }

@@ -3,17 +3,12 @@ import type { Database } from '@/lib/types/database';
 import { fetchAll, mapChunks } from '@/lib/supabase/fetch-all';
 import { businessIdsInBothRounds, isUndecidedQuantity, nameWithRound } from '@/lib/orders';
 import { orderSignature, parseStoredPlans, type LiveOrderItem } from '@/lib/packing/server';
-import { parseSizeSpec, type SizeSpec } from '@/lib/size-spec';
+import { parseSizeSpec } from '@/lib/size-spec';
 import { loadAppSettings } from '@/lib/settings-server';
 import { boxOrdinalsByItem, mulbongBoxesLast, type BoxContent } from './boxes';
-import { weighUnitOf, type SizeRange, type WeighDay, type WeighLine } from './lines';
+import { sizeRangeOf, weighUnitOf, type WeighDay, type WeighLine } from './lines';
 
 type Client = SupabaseClient<Database>;
-
-function sizeRangeOf(spec: SizeSpec | null): SizeRange | null {
-  if (!spec || (spec.minG == null && spec.maxG == null)) return null; // 큰거·작은거처럼 g 범위가 없으면 제한 없음으로 본다
-  return { minG: spec.minG, maxG: spec.maxG };
-}
 
 // 계량대 패드가 그날 저울에 올릴 주문 줄(미·kg 단위, 취소·미출고 제외)을 읽는다. 읽기만 한다.
 // 박스 할당 화면의 loadPackingRows는 읽으면서 추천을 만들어 저장하므로 쓰지 않는다.

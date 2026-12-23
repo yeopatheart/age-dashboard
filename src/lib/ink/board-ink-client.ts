@@ -29,18 +29,18 @@ export async function fetchBoardInkStamp(supabase: Supabase, date: string, monit
 
 let channelSeq = 0;
 
-// board_ink가 바뀌면(또는 탭이 다시 보이거나 인터넷이 돌아오거나 15초가 지나면) onChange를 부른다. 15초 주기에서 부를 때는 'poll'을 넘겨,
-// 받는 쪽이 저장 시각만 먼저 확인하게 한다. Realtime은 "바뀌었다"는 신호로만 쓰고 그림은 fetchBoardInk로 다시 읽는다.
+// 그날의 표(board_ink·weighings)가 바뀌면(또는 탭이 다시 보이거나 인터넷이 돌아오거나 15초가 지나면) onChange를 부른다. 15초 주기에서 부를 때는 'poll'을 넘겨,
+// 받는 쪽이 바뀌었는지만 먼저 확인하게 한다. Realtime은 "바뀌었다"는 신호로만 쓰고 내용은 받는 쪽이 다시 읽는다.
 // 주문 알림 채널(use-live-refresh)과 따로 연다: 마이그레이션 0057 전에 배포돼 테이블이 발행에 없어도 이 채널만 실패하고 주문 알림은 영향이 없다.
-export function subscribeBoardInk(supabase: Supabase, date: string, onChange: (reason: 'signal' | 'poll') => void): () => void {
+export function subscribeDayTable(supabase: Supabase, table: 'board_ink' | 'weighings', date: string, onChange: (reason: 'signal' | 'poll') => void): () => void {
   let cancelled = false;
   let channel: RealtimeChannel | null = null;
   void (async () => {
     await supabase.realtime.setAuth(); // 로그인 토큰을 소켓에 먼저 싣는다(없으면 RLS 때문에 신호가 오지 않는다)
     if (cancelled) return;
     channel = supabase
-      .channel(`board-ink-${++channelSeq}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_ink', filter: `order_date=eq.${date}` }, () => onChange('signal'))
+      .channel(`${table}-${++channelSeq}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table, filter: `order_date=eq.${date}` }, () => onChange('signal'))
       .subscribe();
   })();
   const ifVisible = () => {

@@ -9,6 +9,7 @@ import { terminalBadgeProps, terminalDotProps, type TerminalColorMap } from '@/l
 import { resolveColors, softenColors } from '@/lib/color-palette';
 import { fitInRounds } from '@/lib/pill-fit';
 import { stickerQuantityError, type BusinessSticker, type ItemSticker, type StickerPresetOption } from '@/lib/stickers';
+import { ChipWeight } from './board-weights';
 import { BusinessStickers, ChipStickers } from './sticker-badges';
 import { StickerLayer } from './sticker-layer';
 import { useCan } from '@/components/permissions-context';
@@ -1295,6 +1296,7 @@ export function DashboardClient({
   // 팁 안쪽 높이 = 행 높이 − 테두리 1 − 칸 여백 2 − 팁 테두리 2. (칸 여백을 4 → 2px로 줄여 글자를 키웠다, 2026-11-14 현장 요청)
   const pillInnerHeight = rowHeight - (dense ? 3 : 5);
   // 스티커 글자 크기: 줄 높이에 맞춘다(18px 줄이면 9px, 높은 줄은 11px까지). 칸의 글자 크기 단계와는 무관하다.
+  const weightFont = Math.max(9, Math.min(14, rowHeight - 5)); // 잰 무게(board-weights). 줄 높이 17~18px에서 12~13px
   const stickerFont = `${Math.max(7, Math.min(11, rowHeight - 9))}px`;
   const pillSlack = dense ? 1 : 3;
 
@@ -2300,6 +2302,7 @@ export function DashboardClient({
                               {suffix && <span data-pill-opt className="font-semibold text-sky-600" style={{ fontSize: 'var(--po)' }}>{suffix.trim()}</span>}
                             </div>
                           </div>
+                          <ChipWeight item={item} fontPx={weightFont} />
                           {stickersByItem.get(item.id) && <ChipStickers stickers={stickersByItem.get(item.id) as ItemSticker[]} fontSize={stickerFont} />}
                         </div>
                       );
@@ -2456,7 +2459,7 @@ export function DashboardClient({
                       if (item.sizeRequest) suffixParts.push(item.sizeRequest);
                       if (prepLabelOf(item)) suffixParts.push(prepLabelOf(item) as string);
                       return (
-                        <div key={item.id} className={`border-r border-slate-100 last:border-r-0 ${SEP_ROW.cell} flex min-w-0`}>
+                        <div key={item.id} className={`relative border-r border-slate-100 last:border-r-0 ${SEP_ROW.cell} flex min-w-0`}>
                           <div data-chip={item.id} className={`relative w-full ${SEP_ROW.chip} flex flex-wrap items-center justify-start content-center gap-x-1 px-1 rounded border text-xs text-left break-keep [overflow-wrap:anywhere] shadow-sm ${bg} ${border} ${text} ${readOnly ? '' : 'cursor-pointer'}`} onClick={() => !readOnly && handleTogglePacked(item)}>
                             <span className={highlightShade ? 'font-black' : 'font-bold'} style={highlightShade ? highlightShadeStyle(highlightShade) : undefined}>{item.productName}</span>
                             {isUndecidedQuantity(item) ? (
@@ -2469,6 +2472,7 @@ export function DashboardClient({
                               <span className="text-[10px] font-bold text-white bg-amber-500 rounded px-1 py-[1px]" title={item.unshippedReason ?? undefined}>미출고 {item.unshippedQuantity}</span>
                             )}
                           </div>
+                          <ChipWeight item={item} fontPx={14} />
                         </div>
                       );
                     })}
