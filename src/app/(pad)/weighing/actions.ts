@@ -17,7 +17,43 @@ export interface SaveWeighingInput {
   pieces: number | null; // 바구니째 잰 g 주문의 마리 수(그 밖에는 null)
 }
 
-const TABLE_MISSING = '계량 기록 표가 아직 없어요. 마이그레이션 0084_weighings.sql과 0085_weighing_g_orders.sql을 먼저 적용해 주세요.';
+const TABLE_MISSING = '계량 기록 표가 아직 없어요. 마이그레이션 0084~0086(0084_weighings.sql, 0085_weighing_g_orders.sql, 0086_weighing_edits.sql)을 먼저 적용해 주세요.';
+
+// 무게를 담을 주문 줄을 읽어 검사한다: 오늘 주문의 살아 있는 줄(취소·미출고 아님)만 받고, 기록에 복사해 둘 상품·고객 이름도 함께 돌려준다.
+async function readTarget(supabase: Awaited<ReturnType<typeof createClient>>, orderItemId: string) {
+  const fail = (error: string) => ({ target: null, error });
+  const { data: item, error: itemError } = await supabase
+    .from('order_items')
+    .select('id, daily_business_id, product_name_raw, quantity, unit, unshipped_quantity, change_status')
+    .eq('id', orderItemId)
+    .maybeSingle();
+  if (itemError) return fail(`주문 줄을 읽지 못했어요: ${itemError.message}`);
+  if (!item) return fail('지워진 주문 줄이에요. 화면을 새로고침해 주세요.');
+  if (item.change_status === 'cancelled' || Number(item.quantity) - Number(item.unshipped_quantity ?? 0) <= 0) return fail('취소된 주문 줄이에요. 화면을 새로고침해 주세요.');
+
+  const { data: daily, error: dailyError } = await supabase
+    .from('daily_businesses')
+    .select('id, business_id, order_date, display_name')
+    .eq('id', item.daily_business_id)
+    .maybeSingle();
+  if (dailyError) return fail(`고객 카드를 읽지 못했어요: ${dailyError.message}`);
+  if (!daily) return fail('지워진 고객 카드예요. 화면을 새로고침해 주세요.');
+  if (daily.order_date !== todayKST()) return fail('오늘 주문만 저장할 수 있어요.');
+
+  let customer = daily.display_name ?? '';
+  if (!customer) {
+    const { data: business } = await supabase.from('businesses').select('name').eq('id', daily.business_id).maybeSingle();
+    customer = business?.name ?? '';
+  }
+  return {
+    target: {
+      orderDate: daily.order_date,
+      unit: weighUnitOf(item.unit),
+      columns: { order_item_id: item.id, daily_business_id: daily.id, product_name: item.product_name_raw, customer_name: customer },
+    },
+    error: null,
+  };
+}
 
 // 담은 무게 한 건을 저장한다. 값은 화면을 믿지 않고 서버에서 다시 검사한다:
 // 오늘 주문의 살아 있는 줄(취소·미출고 아님)만 받고, 상품·고객 이름은 서버가 읽어 복사해 둔다.
@@ -33,41 +69,16 @@ export async function saveWeighing(input: SaveWeighingInput): Promise<{ error: s
   if (piecesError) return { error: piecesError };
 
   const supabase = await createClient();
-  const { data: item, error: itemError } = await supabase
-    .from('order_items')
-    .select('id, daily_business_id, product_name_raw, quantity, unit, unshipped_quantity, change_status')
-    .eq('id', input.orderItemId)
-    .maybeSingle();
-  if (itemError) return { error: `주문 줄을 읽지 못했어요: ${itemError.message}` };
-  if (!item) return { error: '지워진 주문 줄이에요. 화면을 새로고침해 주세요.' };
-  if (item.change_status === 'cancelled' || Number(item.quantity) - Number(item.unshipped_quantity ?? 0) <= 0) return { error: '취소된 주문 줄이에요. 화면을 새로고침해 주세요.' };
-
-  if (input.pieces !== null && weighUnitOf(item.unit) !== 'kg') return { error: '마리 수는 g 주문에만 적을 수 있어요.' };
-
-  const { data: daily, error: dailyError } = await supabase
-    .from('daily_businesses')
-    .select('id, business_id, order_date, display_name')
-    .eq('id', item.daily_business_id)
-    .maybeSingle();
-  if (dailyError) return { error: `고객 카드를 읽지 못했어요: ${dailyError.message}` };
-  if (!daily) return { error: '지워진 고객 카드예요. 화면을 새로고침해 주세요.' };
-  if (daily.order_date !== todayKST()) return { error: '오늘 주문만 저장할 수 있어요.' };
-
-  let customer = daily.display_name ?? '';
-  if (!customer) {
-    const { data: business } = await supabase.from('businesses').select('name').eq('id', daily.business_id).maybeSingle();
-    customer = business?.name ?? '';
-  }
+  const { target, error: targetError } = await readTarget(supabase, input.orderItemId);
+  if (!target) return { error: targetError };
+  if (input.pieces !== null && target.unit !== 'kg') return { error: '마리 수는 g 주문에만 적을 수 있어요.' };
 
   // 같은 id로 다시 오면 아무 일도 하지 않는다(재시도해도 한 줄).
   const { error } = await (supabase as unknown as SupabaseClient).from('weighings').upsert(
     {
       id: input.id,
-      order_date: daily.order_date,
-      order_item_id: item.id,
-      daily_business_id: daily.id,
-      product_name: item.product_name_raw,
-      customer_name: customer,
+      order_date: target.orderDate,
+      ...target.columns,
       grams: input.grams,
       box_no: input.boxNo,
       manual: input.manual,
@@ -100,9 +111,53 @@ export async function voidWeighing(id: string): Promise<{ error: string | null }
     return { error: `지우지 못했어요: ${error.message}` };
   }
   if (!data?.order_item_id) return { error: null }; // 저장된 적이 없거나 이미 지운 기록
-  // 끝낸 g 주문 줄이었으면 남은 기록의 "끝냈다" 표시도 풀어 줄을 다시 연다.
-  const { error: reopenError } = await supabase.from('weighings').update({ closes_line: false }).eq('order_item_id', data.order_item_id).eq('closes_line', true).is('voided_at', null);
-  return { error: reopenError ? `기록은 지웠지만 고객을 다시 열지 못했어요: ${reopenError.message}` : null };
+  return { error: await reopenLine(supabase, data.order_item_id) };
+}
+
+// 기록 하나를 같은 상품의 다른 고객 줄로 옮긴다. 원래 줄이 끝낸 g 주문이었으면 다시 연다.
+export async function moveWeighing(id: string, orderItemId: string, boxNo: number): Promise<{ error: string | null }> {
+  await requirePermission('weighing:view');
+  if (!isUuid(id) || !isUuid(orderItemId)) return { error: '기록 번호가 맞지 않아요.' };
+  const boxError = checkBoxNo(boxNo);
+  if (boxError) return { error: boxError };
+  const supabase = await createClient();
+  const db = supabase as unknown as SupabaseClient;
+  const { data: record, error: readError } = await db
+    .from('weighings')
+    .select('order_item_id, product_name, order_date, pieces')
+    .eq('id', id)
+    .is('voided_at', null)
+    .maybeSingle<{ order_item_id: string | null; product_name: string; order_date: string; pieces: number | null }>();
+  if (readError) return { error: missingTable(readError.message) !== null ? TABLE_MISSING : `기록을 읽지 못했어요: ${readError.message}` };
+  if (!record) return { error: '지워졌거나 저장되지 않은 기록이에요.' };
+  const { target, error: targetError } = await readTarget(supabase, orderItemId);
+  if (!target) return { error: targetError };
+  if (record.order_date !== target.orderDate) return { error: '오늘 기록만 옮길 수 있어요.' };
+  if (record.product_name.trim() !== target.columns.product_name.trim()) return { error: '같은 상품의 고객에게만 옮길 수 있어요.' };
+  if (record.pieces !== null && target.unit !== 'kg') return { error: '마리 수는 g 주문에만 적을 수 있어요.' };
+  const { error } = await db
+    .from('weighings')
+    .update({ ...target.columns, box_no: boxNo, closes_line: false, edited_at: new Date().toISOString() })
+    .eq('id', id)
+    .is('voided_at', null);
+  if (error) return { error: missingTable(error.message) !== null ? TABLE_MISSING : `옮기지 못했어요: ${error.message}` };
+  return { error: record.order_item_id ? await reopenLine(db, record.order_item_id) : null };
+}
+
+// 두 기록의 무게를 맞바꾼다. 두 줄이 한 번에 바뀌도록 DB 함수로 한다(마이그레이션 0086).
+export async function swapWeighings(aId: string, bId: string): Promise<{ error: string | null }> {
+  await requirePermission('weighing:view');
+  if (!isUuid(aId) || !isUuid(bId) || aId === bId) return { error: '서로 다른 두 기록을 골라야 해요.' };
+  const db = (await createClient()) as unknown as SupabaseClient;
+  const { error } = await db.rpc('swap_weighings', { p_a: aId, p_b: bId });
+  if (!error) return { error: null };
+  return { error: missingTable(error.message) !== null ? TABLE_MISSING : error.message };
+}
+
+// 끝낸 g 주문 줄을 다시 연다: 남은 기록의 "끝냈다" 표시를 푼다.
+async function reopenLine(db: SupabaseClient, orderItemId: string): Promise<string | null> {
+  const { error } = await db.from('weighings').update({ closes_line: false }).eq('order_item_id', orderItemId).eq('closes_line', true).is('voided_at', null);
+  return error ? `고객을 다시 열지 못했어요: ${error.message}` : null;
 }
 
 // 라벨이 프린터로 나갔다고 그 기록에 적는다(안 뽑힌 라벨을 나중에 찾는 데 쓴다). 이미 적혀 있으면 아무 일도 없다.

@@ -30,3 +30,10 @@ test('sticker_presets.scope 열이 없으면(0076 미적용) 마이그레이션 
   assert.equal(missingTable("Could not find the table 'public.business_stickers' in the schema cache"), 'business_stickers');
   assert.deepEqual(migrationsFor(['business_stickers']), ['0076_business_stickers.sql']);
 });
+
+test('weighings.edited_at 열이나 swap_weighings 함수가 없으면(0086 미적용) 마이그레이션 0086 안내로 본다', () => {
+  assert.equal(missingTable('column weighings.edited_at does not exist'), 'weighing_edits');
+  assert.equal(missingTable("Could not find the 'edited_at' column of 'weighings' in the schema cache"), 'weighing_edits');
+  assert.equal(missingTable('Could not find the function public.swap_weighings(p_a, p_b) in the schema cache'), 'weighing_edits');
+  assert.deepEqual(migrationsFor(['weighing_edits']), ['0086_weighing_edits.sql']);
+});

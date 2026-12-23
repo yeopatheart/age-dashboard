@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProductTile, WeighLine } from './weighing/lines.ts';
 import { fakeWeightG } from './weighing/fake-weight.ts';
-import { boxNoOf, customersLeft, dropRecord, fitGroups, fitOf, G_TOLERANCE, gPieces, gRangeText, gStatusOf, gTotalG, groupRecords, isLineDone, isTileDone, leftOf, progressPct, rankLines, sizeText, kgText, type WeighRecord } from './weighing/session.ts';
+import { boxNoOf, customersLeft, dropRecord, fitGroups, fitOf, G_TOLERANCE, gPieces, gRangeText, gStatusOf, gTotalG, groupRecords, isLineDone, isTileDone, leftOf, moveRecord, progressPct, rankLines, sizeText, kgText, swapRecords, type WeighRecord } from './weighing/session.ts';
 
 function line(id: string, dailyId: string, quantity: number, boxes: number[], size: WeighLine['size'] = null): WeighLine {
   return { itemId: id, dailyId, customer: dailyId, product: '활전갱이', unit: 'mi', quantity, boxes, size };
@@ -11,10 +11,10 @@ function tile(lines: WeighLine[]): ProductTile {
   return { key: '활전갱이|mi', name: '활전갱이', unit: 'mi', lines };
 }
 function rec(itemId: string, id = '1'): WeighRecord {
-  return { id, itemId, grams: 1000, boxNo: 1, manual: false, pieces: null, closes: false, at: 0 };
+  return { id, itemId, grams: 1000, boxNo: 1, manual: false, pieces: null, closes: false, at: 0, edited: false };
 }
 function gRec(itemId: string, id: string, grams: number, pieces: number | null = null, closes = false): WeighRecord {
-  return { id, itemId, grams, boxNo: 0, manual: true, pieces, closes, at: 0 };
+  return { id, itemId, grams, boxNo: 0, manual: true, pieces, closes, at: 0, edited: false };
 }
 
 test('left quantity and progress follow saved weighings', () => {
@@ -160,4 +160,30 @@ test('dropRecord: deleting any weight of a finished g line opens the line again'
   assert.deepEqual(next.map((r) => [r.id, r.closes]), [['2', false], ['3', true]]);
   assert.equal(isTileDone(g, next), false);
   assert.equal(dropRecord(records, 'none'), records);
+});
+
+test('swapRecords: customers, boxes and order stay, only the fish change places', () => {
+  const a = { ...rec('a', '1'), grams: 540, boxNo: 3, at: 10 };
+  const b = { ...rec('b', '2'), grams: 820, boxNo: 5, at: 20, closes: true };
+  const c = rec('c', '3');
+  const next = swapRecords([a, b, c], '1', '2');
+  assert.deepEqual(next.map((r) => [r.itemId, r.boxNo, r.closes, r.id, r.grams, r.at, r.edited]), [
+    ['a', 3, false, '2', 820, 20, true],
+    ['b', 5, true, '1', 540, 10, true],
+    ['c', 1, false, '3', 1000, 0, false],
+  ]);
+  assert.deepEqual(swapRecords(next, '1', '2').map((r) => [r.itemId, r.id]), [['a', '1'], ['b', '2'], ['c', '3']]);
+  assert.deepEqual(swapRecords([a, b], '1', '1'), [a, b]);
+  assert.deepEqual(swapRecords([a, b], '1', 'none'), [a, b]);
+});
+
+test('moveRecord: the old line opens again and the new line gets its first empty box', () => {
+  const from: WeighLine = { ...line('k', 'K', 3, [1]), unit: 'kg' };
+  const to: WeighLine = { ...line('m', 'M', 2, [4, 6]), unit: 'kg' };
+  const records = [gRec('k', '1', 1500), gRec('k', '2', 1500, null, true), { ...gRec('m', '3', 900), boxNo: 4 }];
+  const next = moveRecord(records, '2', to);
+  assert.deepEqual(next.map((r) => [r.id, r.itemId, r.boxNo, r.closes, r.edited]), [['1', 'k', 0, false, false], ['3', 'm', 4, false, false], ['2', 'm', 6, false, true]]);
+  assert.equal(isLineDone(from, next), false);
+  assert.equal(isLineDone(to, next), false);
+  assert.equal(moveRecord(records, '1', from), records);
 });

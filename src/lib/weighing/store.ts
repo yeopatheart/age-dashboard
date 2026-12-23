@@ -40,6 +40,7 @@ export interface WeighingRow {
   closes_line: boolean;
   product_name: string;
   created_at: string;
+  edited_at: string | null; // 옮기거나 맞바꾼 시각
   label_printed_at: string | null; // 비어 있으면 라벨이 프린터로 나간 적이 없다
 }
 
@@ -48,7 +49,7 @@ export function recordsFromRows(rows: WeighingRow[], knownItemIds: Set<string>):
   const records: WeighRecord[] = [];
   for (const row of rows) {
     if (!row.order_item_id || !knownItemIds.has(row.order_item_id)) continue;
-    records.push({ id: row.id, itemId: row.order_item_id, grams: row.grams, boxNo: row.box_no, manual: row.manual, pieces: row.pieces, closes: row.closes_line, at: Date.parse(row.created_at) });
+    records.push({ id: row.id, itemId: row.order_item_id, grams: row.grams, boxNo: row.box_no, manual: row.manual, pieces: row.pieces, closes: row.closes_line, at: Date.parse(row.created_at), edited: row.edited_at !== null });
   }
   return records;
 }

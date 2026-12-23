@@ -12,6 +12,7 @@ export interface WeighRecord {
   pieces: number | null; // 바구니째 잰 g 주문의 마리 수. 한 마리씩·미 단위 주문은 null(건수가 마리 수)
   closes: boolean; // 이 기록으로 그 고객 줄을 끝냈다(g 주문)
   at: number; // 담은 시각(ms)
+  edited: boolean; // 옮기거나 맞바꾼 적이 있다("수정됨")
 }
 
 // ───────── 담은 기록 보기·지우기 ─────────
@@ -52,6 +53,23 @@ export function dropRecord(records: WeighRecord[], id: string): WeighRecord[] {
   const target = records.find((r) => r.id === id);
   if (!target) return records;
   return records.filter((r) => r.id !== id).map((r) => (r.itemId === target.itemId && r.closes ? { ...r, closes: false } : r));
+}
+
+// 두 기록의 무게를 맞바꾼다. 화면에서는 고객·박스·순서가 그대로 있고 무게만 바뀐다.
+// 기록(생선)이 서로의 자리로 가는 것이라 무게·마리 수·잰 시각·라벨은 기록을 따라간다(DB의 swap_weighings와 같은 규칙).
+export function swapRecords(records: WeighRecord[], aId: string, bId: string): WeighRecord[] {
+  const a = records.find((r) => r.id === aId);
+  const b = records.find((r) => r.id === bId);
+  if (!a || !b || a === b) return records;
+  const into = (fish: WeighRecord, slot: WeighRecord): WeighRecord => ({ ...fish, itemId: slot.itemId, boxNo: slot.boxNo, closes: slot.closes, edited: true });
+  return records.map((r) => (r === a ? into(b, a) : r === b ? into(a, b) : r));
+}
+
+// 기록 하나를 다른 고객 줄로 옮긴다. 원래 줄은 다시 열리고, 받은 줄은 저절로 끝나지 않는다(g 주문).
+export function moveRecord(records: WeighRecord[], id: string, line: WeighLine): WeighRecord[] {
+  const target = records.find((r) => r.id === id);
+  if (!target || target.itemId === line.itemId) return records;
+  return [...dropRecord(records, id), { ...target, itemId: line.itemId, boxNo: boxNoOf(line, records) ?? 0, closes: false, edited: true }];
 }
 
 export const savesOf = (records: WeighRecord[], itemId: string): number => records.filter((r) => r.itemId === itemId).length;

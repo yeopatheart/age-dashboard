@@ -5,21 +5,21 @@ import { fakeGramWeightG, fakeWeightG } from '@/lib/weighing/fake-weight';
 import { useFakeScale } from '@/lib/weighing/fake-scale';
 import { ZERO_CHECK_G } from '@/lib/weighing/scale-reading';
 import { groupTiles, orderTiles, type ProductTile, type WeighLine, type WeighMethod } from '@/lib/weighing/lines';
-import { boxNoOf, dropRecord, gGoalG, gStatusOf, gTotalG, isLineDone, isTileDone, openLines, rankLines, type WeighRecord } from '@/lib/weighing/session';
+import { boxNoOf, dropRecord, fitOf, gGoalG, gStatusOf, gTotalG, isLineDone, isTileDone, moveRecord, openLines, rankLines, swapRecords, type WeighRecord } from '@/lib/weighing/session';
 import type { WeighLabelSettings } from '@/lib/weighing/label-settings';
 import { labelStateOf, type LabelJob } from '@/lib/weighing/print-queue';
 import { shouldPersist } from '@/lib/weighing/store';
 import { serialScale, useSerialScale } from '@/lib/weighing/use-serial-scale';
 import { CountPad } from './count-pad';
-import { finishLine, markLabelPrinted, saveWeighing, setWeighMethod, voidWeighing } from './actions';
-import { GramScreen, MethodSheet } from './g-screens';
+import { finishLine, markLabelPrinted, moveWeighing, saveWeighing, setWeighMethod, swapWeighings, voidWeighing } from './actions';
+import { gLineItem, GramScreen, MethodSheet } from './g-screens';
 import { PadStage } from './pad-stage';
 import { PadTools } from './pad-tools';
 import { fmt, HelpSheet, PadModeContext, PadSettingsContext, PadTop } from './pad-ui';
 import { usePrinter } from './printer-context';
 import { PagerButtons, ProductPick } from './product-pick';
-import { DeleteDialog, RecordsSheet } from './records-panel';
-import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen, type LabelLine, type SaveState } from './weigh-screens';
+import { DeleteDialog, MoveDialog, RecordsSheet, type RecordActions } from './records-panel';
+import { DoneScreen, lineItem, PlacedScreen, WaitScreen, WeighScreen, type LabelLine, type SaveState } from './weigh-screens';
 import { WeightPad } from './weight-pad';
 
 type Screen = { name: 'pick' } | { name: 'wait'; key: string } | { name: 'gram'; key: string } | { name: 'placed'; key: string; recordId: string; afterDone: boolean } | { name: 'done'; key: string };
@@ -71,6 +71,8 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
   const [finishAsk, setFinishAsk] = useState<string | null>(null); // 주문과 다른데 끝내도 되는지 묻는 중인 줄
   const [recordsOpen, setRecordsOpen] = useState(false); // 담은 기록 모두 보기
   const [deleteId, setDeleteId] = useState<string | null>(null); // 지울지 묻는 중인 기록
+  const [moveId, setMoveId] = useState<string | null>(null); // 옮길 고객을 고르는 중인 기록
+  const [swapId, setSwapId] = useState<string | null>(null); // 맞바꿀 상대를 고르는 중인 기록
   const [initialIds] = useState(() => new Set(initialRecords.map((r) => r.id)));
   const saveChain = useRef<Promise<void>>(Promise.resolve()); // 서버 요청을 순서대로 보낸다(담고 곧바로 되돌려도 저장이 먼저 간다)
   const placedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -192,6 +194,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
   const gLine: WeighLine | undefined = screen.name === 'gram' ? (open.find((l) => l.itemId === gPickId) ?? open[0]) : undefined;
   const zeroCheck = !manual && scale.connected && scale.weightG > 0 && scale.weightG < ZERO_CHECK_G;
   const deleting = records.find((r) => r.id === deleteId);
+  const moving = records.find((r) => r.id === moveId);
   const tileHasRecords = tile ? records.some((r) => tile.lines.some((l) => l.itemId === r.itemId)) : false;
   const clearGram = () => {
     setBasketCount(null);
@@ -208,6 +211,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     setManualG(null);
     setPadOpen(false);
     setPickId(null);
+    setSwapId(null);
     clearGram();
     setScreen({ name: 'pick' });
   };
@@ -244,7 +248,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     if (screen.name !== 'wait') return;
     const pending = pendingLabel.current;
     const matched = pending !== null && pending.grams === grams ? pending : null; // 무게를 확정할 때 이미 나간(또는 줄 선) 라벨
-    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: line.itemId, grams, boxNo: boxNoOf(line, records) ?? 0, manual, pieces: null, closes: false, at: new Date().getTime() };
+    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: line.itemId, grams, boxNo: boxNoOf(line, records) ?? 0, manual, pieces: null, closes: false, at: new Date().getTime(), edited: false };
     if (shouldPersist(live, manual || !fakeOn)) {
       persist(record);
       pendingLabel.current = null; // 그 라벨은 이제 이 기록의 것이다
@@ -301,7 +305,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     if (basket && basketCount === null) return;
     const pending = pendingLabel.current;
     const matched = !basket && pending !== null && pending.grams === grams ? pending : null; // 무게를 확정할 때 이미 줄 선 라벨
-    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: gLine.itemId, grams, boxNo: gLine.boxes[0] ?? 0, manual, pieces: basket ? basketCount : null, closes: false, at: new Date().getTime() };
+    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: gLine.itemId, grams, boxNo: gLine.boxes[0] ?? 0, manual, pieces: basket ? basketCount : null, closes: false, at: new Date().getTime(), edited: false };
     if (shouldPersist(live, manual || !fakeOn)) {
       persist(record);
       pendingLabel.current = null;
@@ -413,12 +417,85 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     setScreen({ name: 'wait', key: screen.key });
   };
 
+  // 끝난 고객의 기록을 지우거나 옮기면 그 고객이 다시 열려 맨 앞 차례가 된다. 담던 고객이 말없이 바뀌지 않게 붙잡아 둔다.
+  const keepCustomer = () => {
+    if (screen.name === 'gram' && gLine) setGPickId(gLine.itemId);
+  };
+
   // 담은 기록의 X에서 "지울게요": 끝난 상품이었으면 남은 고객이 생기므로 다시 재는 화면으로 연다.
   const confirmDelete = (record: WeighRecord) => {
     setDeleteId(null);
+    setSwapId(null);
+    keepCustomer();
     if (record.id === lastGId) setLastGId(null);
     const next = removeRecord(record);
     if (screen.name === 'done' && tile && !isTileDone(tile, next)) setScreen(tile.unit === 'kg' ? { name: 'gram', key: tile.key } : { name: 'wait', key: tile.key });
+  };
+
+  // 옮기거나 맞바꾼 기록을 화면에 먼저 반영하고 서버에 알린다. 서버가 거절하면 원래대로 돌린다.
+  // 저장된 기록과 저장 안 된 기록(시험 무게, 저장 실패)은 섞어 고칠 수 없다: 화면과 서버가 달라진다.
+  const applyEdit = (ids: string[], next: WeighRecord[], message: string, send: () => Promise<{ error: string | null }>) => {
+    const states = ids.map((id) => (live && id in saveMap ? saveMap[id] : 'local'));
+    if (states.includes('failed')) {
+      showToast('저장 안 된 기록이에요. [다시 저장]을 먼저 눌러 주세요', 5000);
+      return false;
+    }
+    const onServer = states.some((s) => s !== 'local');
+    if (onServer && states.includes('local')) {
+      showToast('시험 무게는 실제 기록과 바꿀 수 없어요', 5000);
+      return false;
+    }
+    const before = new Map(records.filter((r) => !next.includes(r)).map((r) => [r.id, r]));
+    setRecords(next);
+    setLastGId(null);
+    showToast(message, message.startsWith('⚠') ? 6000 : 3000);
+    if (onServer)
+      enqueue(async () => {
+        const result = await send().catch(() => ({ error: '인터넷이 끊겼어요' }));
+        if (!result.error) return;
+        setRecords((list) => list.map((r) => before.get(r.id) ?? r));
+        showToast(`고치지 못해서 원래대로 돌렸어요: ${result.error}`, 8000);
+      });
+    return true;
+  };
+  // 고친 뒤 요구 크기(미)나 주문 무게(끝낸 g 주문)와 안 맞는 고객 이름
+  const misfits = (next: WeighRecord[], ids: string[]): string[] =>
+    ids.flatMap((id) => {
+      const record = next.find((r) => r.id === id);
+      const line = record && lines.find((l) => l.itemId === record.itemId);
+      if (!line) return [];
+      const bad = line.unit === 'kg' ? isLineDone(line, next) && gStatusOf(gGoalG(line), gTotalG(next, line.itemId), 1) !== 'ok' : fitOf(line, record.grams).fit === 'bad';
+      return bad ? [line.customer] : [];
+    });
+  const editText = (done: string, names: string[]): string => (names.length === 0 ? `✓ ${done}` : `⚠ ${done} · ${names.join(', ')}: 요구와 안 맞아요`);
+
+  // 무게를 눌렀을 때: 첫 번째면 고르고, 같은 것이면 취소, 다른 고객의 무게면 서로 바꾼다. 같은 고객 안에서는 고른 것만 바뀐다.
+  const selectRecord = (id: string) => {
+    const first = records.find((r) => r.id === swapId);
+    const second = records.find((r) => r.id === id);
+    if (!first || !second || first.itemId === second.itemId) {
+      setSwapId(swapId === id ? null : id);
+      return;
+    }
+    setSwapId(null);
+    const next = swapRecords(records, first.id, second.id);
+    applyEdit([first.id, second.id], next, editText('무게를 서로 바꿨어요', misfits(next, [first.id, second.id])), () => swapWeighings(first.id, second.id));
+  };
+
+  const confirmMove = (record: WeighRecord, itemId: string) => {
+    setMoveId(null);
+    setSwapId(null);
+    keepCustomer();
+    const line = open.find((l) => l.itemId === itemId);
+    if (!line) return;
+    const next = moveRecord(records, record.id, line);
+    const boxNo = boxNoOf(line, records) ?? 0;
+    applyEdit([record.id], next, editText(`${line.customer} 고객으로 옮겼어요`, misfits(next, [record.id])), () => moveWeighing(record.id, itemId, boxNo));
+  };
+  const recordActions: RecordActions = { selectedId: swapId, onSelect: selectRecord, onMove: setMoveId, onDelete: setDeleteId };
+  const moveItems = (record: WeighRecord) => {
+    const targets = open.filter((l) => l.itemId !== record.itemId);
+    return tile?.unit === 'kg' ? targets.map((l) => gLineItem(l, records)) : rankLines(targets, record.grams).map((r) => lineItem(r.line, records, r.fit));
   };
 
   const putFish = (kind: 'good' | 'bad') => {
@@ -452,7 +529,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
   };
 
   const doneView = (t: ProductTile) => (
-    <DoneScreen tile={t} records={records} scaleConnected={scale.connected} onDelete={setDeleteId} onAllRecords={() => setRecordsOpen(true)} onHome={goHome} onBack={goHome} onHelp={() => setHelpOpen(true)} />
+    <DoneScreen tile={t} records={records} scaleConnected={scale.connected} recordActions={recordActions} onAllRecords={() => setRecordsOpen(true)} onHome={goHome} onBack={goHome} onHelp={() => setHelpOpen(true)} />
   );
   let view;
   if (screen.name === 'pick' || !tile) {
@@ -520,7 +597,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
         weightG={scale.weightG}
         zeroCheck={scale.connected && scale.weightG > 0 && scale.weightG < ZERO_CHECK_G}
         onManual={() => setPadOpen(true)}
-        onDelete={setDeleteId}
+        recordActions={recordActions}
         onAllRecords={() => setRecordsOpen(true)}
         onBack={goHome}
         onHelp={() => setHelpOpen(true)}
@@ -639,7 +716,8 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
             </div>
           </div>
         )}
-        {recordsOpen && tile && <RecordsSheet tile={tile} records={records} onDelete={setDeleteId} onClose={() => setRecordsOpen(false)} />}
+        {recordsOpen && tile && <RecordsSheet tile={tile} records={records} actions={recordActions} onClose={() => setRecordsOpen(false)} />}
+        {moving && <MoveDialog customer={lines.find((l) => l.itemId === moving.itemId)?.customer ?? ''} record={moving} items={moveItems(moving)} onPick={(itemId) => confirmMove(moving, itemId)} onClose={() => setMoveId(null)} />}
         {deleting && <DeleteDialog customer={lines.find((l) => l.itemId === deleting.itemId)?.customer ?? ''} record={deleting} onConfirm={() => confirmDelete(deleting)} onClose={() => setDeleteId(null)} />}
         {helpOpen && <HelpSheet onClose={() => setHelpOpen(false)} />}
       </PadStage>
