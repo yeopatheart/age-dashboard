@@ -4,7 +4,7 @@ import { estimateEm, fitFontPx } from '@/lib/weighing/fit-text';
 import type { ProductTile, WeighLine, WeighMethod } from '@/lib/weighing/lines';
 import { gGoalG, gPieces, gRangeText, gStatusOf, gTotalG, isLineDone, type GStatus, type WeighRecord } from '@/lib/weighing/session';
 import { fmt, PadBody, PadTop, productColor } from './pad-ui';
-import { CustomerGrid, type CustomerItem } from './weigh-screens';
+import { CustomerGrid, type CustomerItem } from './customer-grid';
 
 // g 주문(무게로 받은 주문) 계량 화면: 한 마리씩 재는 상품과 바구니째 재는 상품이 같은 화면을 쓴다.
 // 위: 무게 카드 + 지금 고객 카드 / 가운데: 담기·끝내기 버튼과 담은 칩 / 아래: 다른 고객.

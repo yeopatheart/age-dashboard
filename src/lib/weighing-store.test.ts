@@ -14,6 +14,7 @@ const row = (id: string, itemId: string | null, grams: number, boxNo: number, ma
   product_name: '활전갱이',
   created_at: '2026-12-18T09:30:00.000Z',
   label_printed_at: printedAt,
+  edited_at: null,
 });
 
 test('grams must be a whole number from 1 to the pad limit', () => {
@@ -51,9 +52,9 @@ test('rows become records and rows of unknown items are dropped', () => {
     row('r5', 'b', 3240, 0, true, null, 12, true),
   ];
   assert.deepEqual(recordsFromRows(rows, new Set(['a', 'b'])), [
-    { id: 'r1', itemId: 'a', grams: 1870, boxNo: 2, manual: true, pieces: null, closes: false, at: AT },
-    { id: 'r4', itemId: 'b', grams: 500, boxNo: 0, manual: false, pieces: null, closes: false, at: AT },
-    { id: 'r5', itemId: 'b', grams: 3240, boxNo: 0, manual: true, pieces: 12, closes: true, at: AT },
+    { id: 'r1', itemId: 'a', grams: 1870, boxNo: 2, manual: true, pieces: null, closes: false, at: AT, edited: false },
+    { id: 'r4', itemId: 'b', grams: 500, boxNo: 0, manual: false, pieces: null, closes: false, at: AT, edited: false },
+    { id: 'r5', itemId: 'b', grams: 3240, boxNo: 0, manual: true, pieces: 12, closes: true, at: AT, edited: false },
   ]);
 });
 

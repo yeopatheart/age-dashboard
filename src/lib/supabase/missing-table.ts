@@ -36,6 +36,7 @@ const MIGRATION_OF_TABLE: Record<string, string> = {
   box_stock_events: '0081_box_stock.sql',
   weighings: '0084_weighings.sql', // 계량대 패드 무게 기록
   weighing_g_orders: '0085_weighing_g_orders.sql', // weighings에 더한 열(pieces·closes_line)
+  weighing_edits: '0086_weighing_edits.sql', // weighings에 더한 열(edited_at)과 무게 맞교환 함수
   weigh_methods: '0085_weighing_g_orders.sql', // 상품별 계량 방식(한 마리씩·바구니째)
 };
 
@@ -60,6 +61,8 @@ export function missingTable(error: unknown): string | null {
   if (/sticker_presets\.scope|'scope' column|column "?scope"?/.test(message) && /does not exist|schema cache|Could not find/i.test(message)) return 'business_stickers';
   // 마이그레이션 0085가 weighings에 더한 열(pieces, closes_line)이 없을 때도 같은 안내를 한다.
   if (/closes_line|weighings\.pieces|column "?pieces"?/.test(message) && /does not exist|schema cache|Could not find/i.test(message)) return 'weighing_g_orders';
+  // 마이그레이션 0086이 weighings에 더한 열(edited_at)이나 함수(swap_weighings)가 없을 때도 같은 안내를 한다.
+  if (/weighings\.edited_at|'edited_at' column of 'weighings'|swap_weighings/.test(message) && /does not exist|schema cache|Could not find/i.test(message)) return 'weighing_edits';
   if (!/Could not find the table|schema cache/i.test(message)) return null;
   return /'public\.([a-z_]+)'/.exec(message)?.[1] ?? 'unknown';
 }

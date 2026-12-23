@@ -1,11 +1,12 @@
 'use client';
 
-import { X } from 'lucide-react';
+import { ArrowRight, Pencil, X } from 'lucide-react';
 import type { ProductTile } from '@/lib/weighing/lines';
 import { fitGroups, groupRecords, type RecordGroup, type WeighRecord } from '@/lib/weighing/session';
+import { CustomerGrid, type CustomerItem } from './customer-grid';
 import { fmt } from './pad-ui';
 
-// 상품 안에서 보는 "담은 기록": 고객마다 카드 한 장, 무게 칸마다 지우기(X). 옆 패널(저울 대기·끝난 화면)과 전체 보기 창이 같은 카드를 쓴다.
+// 상품 안에서 보는 "담은 기록": 고객마다 카드 한 장, 무게 칸마다 맞교환(무게 누르기)·옮기기(→)·지우기(X). 옆 패널(저울 대기·끝난 화면)과 전체 보기 창이 같은 카드를 쓴다.
 
 const PANEL_ROWS = 5; // 옆 패널에 보이는 무게 칸 수. 넘으면 "모두 보기"
 
@@ -20,56 +21,96 @@ function timesOf(records: WeighRecord[]): string {
 
 const countText = (groups: RecordGroup[]): string => `${groups.length}곳 · ${groups.reduce((n, g) => n + g.records.length, 0)}건`;
 
-function RecordCard({ group, hidden = 0, wide, onDelete }: { group: RecordGroup; hidden?: number; wide: boolean; onDelete: (id: string) => void }) {
+// 기록 하나에 할 수 있는 일. 무게를 누르면 맞교환 상대를 고르는 중이 되고(selectedId), 다른 고객의 무게를 누르면 서로 바뀐다.
+export interface RecordActions {
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onMove: (id: string) => void;
+  onDelete: (id: string) => void;
+}
+
+const ICON = 'flex h-[56px] w-[56px] flex-none items-center justify-center rounded-xl';
+
+function RecordCard({ group, hidden = 0, wide, actions }: { group: RecordGroup; hidden?: number; wide: boolean; actions: RecordActions }) {
+  const edited = group.records.some((r) => r.edited);
+  const stacked = !wide && group.records.some((r) => r.pieces !== null); // 바구니째는 무게 칸이 길어서 이름 아래에 놓는다
   return (
-    <div className="flex items-start gap-3 rounded-2xl border-2 border-slate-200 bg-white py-2 pl-4 pr-2">
-      <div className={`min-w-0 pt-1 ${wide ? 'w-[300px] flex-none' : 'flex-1'}`}>
+    <div className={`flex gap-3 rounded-2xl border-2 border-slate-200 bg-white py-2 pl-4 pr-2 ${stacked ? 'flex-col' : 'items-start'}`}>
+      <div className={`min-w-0 pt-1 ${wide ? 'w-[260px] flex-none' : stacked ? '' : 'flex-1'}`}>
         <div className="break-keep text-[24px] font-bold leading-[1.25] text-[#1a1a2e]">{group.line.customer}</div>
-        <div className="text-[18px] leading-[1.35] text-slate-500">{timesOf(group.records)}</div>
+        <div className="text-[18px] leading-[1.35] text-slate-500">
+          {timesOf(group.records)}
+          {edited && <b className="text-[#92400e]"> · 수정됨</b>}
+        </div>
         {hidden > 0 && <div className="text-[18px] font-bold leading-[1.35] text-[#92400e]">앞에 {hidden}건 더 있어요</div>}
       </div>
       <div className={wide ? 'flex min-w-0 flex-1 flex-wrap justify-end gap-2' : 'flex flex-none flex-col items-end gap-2'}>
-        {group.records.map((r) => (
-          <div key={r.id} className="flex h-[56px] items-center gap-2 rounded-xl bg-slate-100 pl-4">
-            <span className="whitespace-nowrap pb-[.1em] text-[26px] font-black leading-none tabular-nums text-[#003057]">{recordText(r)}</span>
-            <button
-              type="button"
-              onClick={() => onDelete(r.id)}
-              aria-label={`${group.line.customer} ${recordText(r)} 지우기`}
-              className="flex h-[56px] w-[56px] flex-none items-center justify-center rounded-xl bg-[#fee2e2] text-[#991b1b]"
-            >
-              <X size={32} strokeWidth={3} />
-            </button>
-          </div>
-        ))}
+        {group.records.map((r) => {
+          const selected = actions.selectedId === r.id;
+          const name = `${group.line.customer} ${recordText(r)}`;
+          return (
+            <div key={r.id} className="flex items-center gap-[6px]">
+              <button
+                type="button"
+                onClick={() => actions.onSelect(r.id)}
+                aria-pressed={selected}
+                aria-label={`${name} 바꾸기`}
+                className={`flex h-[56px] items-center gap-2 whitespace-nowrap rounded-xl border-[3px] px-3 pb-[.1em] text-[26px] font-black leading-none tabular-nums ${
+                  selected ? 'border-[#1d4ed8] bg-[#1d4ed8] text-white' : r.edited ? 'border-[#f59e0b] bg-[#fef3c7] text-[#78350f]' : 'border-slate-300 bg-slate-50 text-[#003057]'
+                }`}
+              >
+                {r.edited && <Pencil size={20} strokeWidth={2.6} aria-hidden="true" />}
+                {recordText(r)}
+              </button>
+              <button type="button" onClick={() => actions.onMove(r.id)} aria-label={`${name} 옮기기`} title="다른 고객으로 옮기기" className={`${ICON} bg-[#dbeafe] text-[#1d4ed8]`}>
+                <ArrowRight size={32} strokeWidth={3} />
+              </button>
+              <button type="button" onClick={() => actions.onDelete(r.id)} aria-label={`${name} 지우기`} title="지우기" className={`${ICON} bg-[#fee2e2] text-[#991b1b]`}>
+                <X size={32} strokeWidth={3} />
+              </button>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-export function RecordsPanel({ tile, records, onDelete, onAll }: { tile: ProductTile; records: WeighRecord[]; onDelete: (id: string) => void; onAll: () => void }) {
+// 카드 위 한 줄 안내: 평소에는 맞교환 방법, 하나를 고른 뒤에는 다음에 누를 것.
+function SwapHint({ groups, actions }: { groups: RecordGroup[]; actions: RecordActions }) {
+  const picked = groups.flatMap((g) => g.records.map((r) => ({ g, r }))).find(({ r }) => r.id === actions.selectedId);
+  if (picked)
+    return (
+      <div className="flex-none rounded-xl bg-[#1d4ed8] px-4 py-2 text-[22px] font-bold leading-snug text-white">{recordText(picked.r)} 선택 · 바꿀 다른 고객의 무게를 누르세요</div>
+    );
+  if (groups.length < 2) return null;
+  return <div className="flex-none px-1 text-[20px] leading-snug text-slate-600">무게 두 개를 차례로 누르면 서로 바뀌어요</div>;
+}
+
+export function RecordsPanel({ tile, records, actions, onAll }: { tile: ProductTile; records: WeighRecord[]; actions: RecordActions; onAll: () => void }) {
   const groups = groupRecords(tile, records);
   const shown = fitGroups(groups, PANEL_ROWS);
   const more = shown.length < groups.length || shown.some((g) => g.hidden > 0);
   return (
-    <div className="flex h-full w-[480px] flex-none flex-col gap-3 rounded-3xl bg-slate-200/70 p-4">
+    <div className="flex h-full w-[520px] flex-none flex-col gap-3 rounded-3xl bg-slate-200/70 p-4">
       <div className="flex flex-none items-baseline justify-between px-1">
         <span className="text-[28px] font-black text-[#003057]">담은 기록</span>
         <span className="text-[22px] font-bold text-slate-600">{groups.length > 0 ? countText(groups) : '0건'}</span>
       </div>
+      <SwapHint groups={groups} actions={actions} />
       {groups.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
           <div className="text-[26px] font-bold text-slate-600">아직 담은 기록이 없어요</div>
           <div className="text-[22px] leading-snug text-slate-500">
             담으면 여기에 나타나요
             <br />
-            잘못 담았으면 X를 눌러 지워요
+            잘못 담았으면 여기서 옮기거나 지워요
           </div>
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
           {shown.map((g) => (
-            <RecordCard key={g.line.itemId} group={g} hidden={g.hidden} wide={false} onDelete={onDelete} />
+            <RecordCard key={g.line.itemId} group={g} hidden={g.hidden} wide={false} actions={actions} />
           ))}
         </div>
       )}
@@ -82,7 +123,7 @@ export function RecordsPanel({ tile, records, onDelete, onAll }: { tile: Product
   );
 }
 
-export function RecordsSheet({ tile, records, onDelete, onClose }: { tile: ProductTile; records: WeighRecord[]; onDelete: (id: string) => void; onClose: () => void }) {
+export function RecordsSheet({ tile, records, actions, onClose }: { tile: ProductTile; records: WeighRecord[]; actions: RecordActions; onClose: () => void }) {
   const groups = groupRecords(tile, records);
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55">
@@ -91,17 +132,44 @@ export function RecordsSheet({ tile, records, onDelete, onClose }: { tile: Produ
           <div className="text-[38px] font-black leading-tight text-[#003057]">{tile.name} 담은 기록</div>
           <span className="flex-none text-[26px] font-bold text-slate-600">{groups.length > 0 ? countText(groups) : ''}</span>
         </div>
+        <SwapHint groups={groups} actions={actions} />
         {groups.length === 0 ? (
           <div className="py-10 text-center text-[28px] text-slate-600">담은 기록이 없어요</div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-2xl bg-slate-200/70 p-3">
             {groups.map((g) => (
-              <RecordCard key={g.line.itemId} group={g} wide onDelete={onDelete} />
+              <RecordCard key={g.line.itemId} group={g} wide actions={actions} />
             ))}
           </div>
         )}
         <button type="button" onClick={onClose} className="flex h-[80px] flex-none items-center justify-center rounded-3xl bg-[#003057] pb-[.12em] text-[34px] font-black leading-none text-white">
           닫기
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// 기록을 옮길 고객 고르기: 아직 다 담지 않은 고객만 보인다. 누르면 바로 옮긴다.
+export function MoveDialog({ customer, record, items, onPick, onClose }: { customer: string; record: WeighRecord; items: CustomerItem[]; onPick: (itemId: string) => void; onClose: () => void }) {
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/55">
+      <div className="flex w-[1160px] flex-col gap-5 rounded-[28px] bg-white p-8">
+        <div className="text-[38px] font-black leading-tight text-[#003057]">어느 고객으로 옮길까요?</div>
+        <div className="break-keep rounded-2xl bg-slate-100 px-6 py-3 text-[26px] font-bold leading-snug text-[#1a1a2e]">
+          {customer} · <span className="text-[#003057]">{recordText(record)}</span>
+        </div>
+        {items.length > 0 ? (
+          <CustomerGrid items={items} width={1096} height={400} onPick={onPick} />
+        ) : (
+          <div className="py-8 text-center text-[28px] leading-snug text-slate-600">
+            남은 고객이 없어요
+            <br />
+            다른 고객과 바꾸려면 무게 두 개를 차례로 누르세요
+          </div>
+        )}
+        <button type="button" onClick={onClose} className="flex h-[80px] items-center justify-center rounded-3xl border-[3px] border-slate-400 bg-white pb-[.12em] text-[32px] font-bold leading-none text-slate-700">
+          옮기지 않을게요
         </button>
       </div>
     </div>
