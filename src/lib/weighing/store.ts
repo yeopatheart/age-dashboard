@@ -65,5 +65,5 @@ export function unprintedJobs(rows: WeighingRow[], knownItemIds: Set<string>): L
   return jobs;
 }
 
-// 어떤 무게를 서버에 저장하나: 오늘 주문 화면에서, 사람이 손으로 넣은 무게만(가짜 저울 값은 시험이라 저장하지 않는다).
-export const shouldPersist = (live: boolean, manual: boolean): boolean => live && manual;
+// 어떤 무게를 서버에 저장하나: 오늘 주문 화면에서, 실제 저울이나 손으로 넣은 무게만(가짜 저울 값은 시험이라 저장하지 않는다).
+export const shouldPersist = (live: boolean, real: boolean): boolean => live && real;

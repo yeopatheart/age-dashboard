@@ -3,6 +3,7 @@
 import { estimateEm, fitFontPx } from '@/lib/weighing/fit-text';
 import type { ProductTile, WeighLine } from '@/lib/weighing/lines';
 import { boxNoOf, customersLeft, isLineDone, leftOf, needOf, savesOf, sizeText, type Fit, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
+import { serialScale, useSerialScale, type SerialScaleSnapshot } from '@/lib/weighing/use-serial-scale';
 import { fmt, PadBody, PadTop, productColor } from './pad-ui';
 
 const unitText = (tile: ProductTile): string => (tile.unit === 'kg' ? 'g' : '미');
@@ -113,6 +114,14 @@ function lineItem(line: WeighLine, records: WeighRecord[], fit: Fit | null): Cus
 }
 
 // ───────── 2. 저울 대기 ─────────
+// 저울이 안 이어졌을 때 무엇을 하면 되는지 한 문장으로.
+function scaleHelp({ status, message }: SerialScaleSnapshot): string {
+  if (status === 'unsupported') return '이 기기에서는 저울을 못 써요. 무게를 직접 입력해 주세요';
+  if (status === 'silent') return '저울이 켜져 있는지, 선이 꽂혀 있는지 봐 주세요';
+  if (status === 'connecting') return '저울에 연결하는 중이에요';
+  return message || '[저울 연결하기]를 눌러 저울을 골라 주세요';
+}
+
 export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, onManual, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
@@ -123,6 +132,7 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
   onBack: () => void;
   onHelp: () => void;
 }) {
+  const serial = useSerialScale();
   const color = productColor(tile.name);
   const left = leftOf(tile, records);
   const customers = customersLeft(tile, records);
@@ -138,18 +148,25 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
           {!scaleConnected ? (
             <>
               <div className="text-[64px] font-black leading-[1.1] text-[#991b1b]">저울이 연결되지 않았어요</div>
-              <div className="rounded-2xl bg-[#fee2e2] px-8 py-4 text-center text-[28px] font-bold leading-snug text-[#991b1b]">
-                저울과 패드 사이 선을 확인해 주세요
-                <br />
-                연결되면 저절로 이어져요
+              <div className="rounded-2xl bg-[#fee2e2] px-8 py-4 text-center text-[28px] font-bold leading-snug text-[#991b1b]">{scaleHelp(serial)}</div>
+              <div className="flex gap-4">
+                {(serial.status === 'idle' || serial.status === 'silent') && (
+                  <button
+                    type="button"
+                    onClick={() => void serialScale.connect()}
+                    className="flex h-[96px] items-center justify-center whitespace-nowrap rounded-3xl bg-[#003057] px-10 pb-[.12em] text-[34px] font-black leading-none text-white"
+                  >
+                    저울 연결하기
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onManual}
+                  className="flex h-[96px] items-center justify-center whitespace-nowrap rounded-3xl bg-[#f59e0b] px-10 pb-[.12em] text-[34px] font-black leading-none text-[#1a1a2e]"
+                >
+                  무게 직접 입력
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onManual}
-                className="flex h-[96px] items-center justify-center rounded-3xl bg-[#f59e0b] px-12 pb-[.12em] text-[38px] font-black leading-none text-[#1a1a2e]"
-              >
-                무게를 직접 입력할게요
-              </button>
             </>
           ) : (
             <>

@@ -28,6 +28,8 @@ export interface SerialPortLike {
 
 interface SerialApi {
   requestPort(): Promise<SerialPortLike>;
+  getPorts(): Promise<SerialPortLike[]>; // 전에 허락한 기기 가운데 지금 꽂혀 있는 것
+  addEventListener(type: 'connect', listener: () => void): void; // 허락한 기기를 꽂았을 때
 }
 
 /** 이 브라우저에 Web Serial이 있으면 그 입구를, 없으면 null. */

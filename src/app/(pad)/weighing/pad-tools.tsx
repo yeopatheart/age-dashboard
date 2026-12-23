@@ -3,7 +3,8 @@
 import { useState } from 'react';
 
 interface Props {
-  scaleConnected: boolean;
+  realScale: boolean; // 실제 저울에서 무게가 들어오는 중(가짜 무게를 올리지 못하게 막는다)
+  fakeOn: boolean; // 가짜 저울이 켜져 있는지
   hasTile: boolean; // 상품을 골랐는지(생선 올리기 버튼이 쓸 수 있는지)
   undoSeconds: number;
   onUndoSeconds: (seconds: number) => void;
@@ -23,13 +24,13 @@ export function PadTools(props: Props) {
       {open && (
         <div className="flex max-w-[560px] flex-wrap items-center gap-2 rounded-xl border-2 border-[#003057] bg-white/95 p-3 shadow-lg">
           <b className="w-full text-[14px]">시험 도구 (실제 저울이 아니에요)</b>
-          <button type="button" className={btn} disabled={!props.hasTile} onClick={() => props.onPut('good')}>요구에 맞는 생선 올리기</button>
-          <button type="button" className={btn} disabled={!props.hasTile} onClick={() => props.onPut('bad')}>요구에 안 맞는 생선 올리기</button>
-          <button type="button" className={btn} onClick={props.onZero}>영점 안 맞음 (12g)</button>
-          <button type="button" className={btn} onClick={props.onTakeOff}>저울에서 내리기</button>
-          <button type="button" className={btn} onClick={props.onToggleScale}>{props.scaleConnected ? '저울 끊기' : '저울 다시 연결'}</button>
+          <button type="button" className={btn} disabled={!props.hasTile || props.realScale} onClick={() => props.onPut('good')}>요구에 맞는 생선 올리기</button>
+          <button type="button" className={btn} disabled={!props.hasTile || props.realScale} onClick={() => props.onPut('bad')}>요구에 안 맞는 생선 올리기</button>
+          <button type="button" className={btn} disabled={props.realScale} onClick={props.onZero}>영점 안 맞음 (12g)</button>
+          <button type="button" className={btn} disabled={!props.fakeOn} onClick={props.onTakeOff}>저울에서 내리기</button>
+          <button type="button" className={btn} disabled={props.realScale} onClick={props.onToggleScale}>{props.fakeOn ? '가짜 저울 끄기' : '가짜 저울 켜기'}</button>
           <button type="button" className={btn} onClick={props.onReset}>시험 데이터 처음부터</button>
-          <a href="/weighing/device-test" className={btn}>프린터 시험 페이지</a>
+          <a href="/weighing/device-test" className={btn}>프린터·저울 시험 페이지</a>
           <label className="flex items-center gap-2 text-[14px]">
             되돌리기 시간
             <input

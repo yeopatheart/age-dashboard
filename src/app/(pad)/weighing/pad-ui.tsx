@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { CircleHelp, Printer, Settings, Unplug, Weight } from 'lucide-react';
 import { createContext, useContext, type ReactNode } from 'react';
+import { serialScale, useSerialScale } from '@/lib/weighing/use-serial-scale';
 import { usePrinter } from './printer-context';
 
 // 패드 화면에서 여러 곳이 같이 쓰는 작은 조각.
@@ -67,17 +68,7 @@ export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: 
         </span>
       )}
       <PrinterButton />
-      {scaleConnected ? (
-        <span role="img" aria-label="저울 연결됨" title="저울 연결됨" className="relative inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl bg-white/10 text-white">
-          <Weight size={30} strokeWidth={2.2} />
-          <i className="absolute right-[6px] top-[6px] h-[13px] w-[13px] rounded-full border-2 border-[#003057] bg-[#4ade80]" />
-        </span>
-      ) : (
-        <span role="img" aria-label="저울 끊김" title="저울 끊김" className="relative inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl bg-[#fee2e2] text-[#991b1b]">
-          <Unplug size={30} strokeWidth={2.2} />
-          <i className="absolute right-[6px] top-[6px] h-[13px] w-[13px] rounded-full border-2 border-[#fee2e2] bg-[#dc2626]" />
-        </span>
-      )}
+      <ScaleButton connected={scaleConnected} />
       {settingsHref && (
         <Link href={settingsHref} aria-label="라벨 설정으로 이동" title="라벨 설정" className={ICON_BTN}>
           <Settings size={28} strokeWidth={2.2} />
@@ -87,6 +78,28 @@ export function PadTop({ title, color, onBack, scaleConnected, onHelp, extra }: 
         <CircleHelp size={30} strokeWidth={2.2} />
       </button>
     </div>
+  );
+}
+
+// 머리줄의 저울 아이콘: 무게가 들어오면 초록 점, 여는 중이면 노란 점, 아니면 빨간 바탕과 끊긴 플러그. 누르면 저울에 연결한다.
+function ScaleButton({ connected }: { connected: boolean }) {
+  const { status } = useSerialScale();
+  const connecting = status === 'connecting';
+  const good = connected || connecting;
+  const Icon = good ? Weight : Unplug;
+  const label = connected ? '저울 연결됨' : connecting ? '저울 연결 중' : status === 'unsupported' ? '이 브라우저는 저울을 못 써요' : '저울 연결하기';
+  return (
+    <button
+      type="button"
+      onClick={() => void serialScale.connect()}
+      disabled={good || status === 'unsupported'}
+      aria-label={label}
+      title={label}
+      className={`relative inline-flex h-[52px] w-[52px] flex-none items-center justify-center rounded-xl ${good ? 'bg-white/10 text-white' : 'bg-[#fee2e2] text-[#991b1b]'}`}
+    >
+      <Icon size={30} strokeWidth={2.2} />
+      <i className={`absolute right-[6px] top-[6px] h-[13px] w-[13px] rounded-full border-2 ${good ? 'border-[#003057]' : 'border-[#fee2e2]'} ${connected ? 'bg-[#4ade80]' : connecting ? 'bg-[#facc15]' : 'bg-[#dc2626]'}`} />
+    </button>
   );
 }
 
@@ -143,7 +156,7 @@ export function HelpSheet({ onClose }: { onClose: () => void }) {
         {modeLabel ? (
           <div className="rounded-2xl bg-[#fef3c7] px-5 py-3 text-[26px] font-bold text-[#92400e]">지금은 {modeLabel} 상태라 담아도 저장되지 않아요</div>
         ) : (
-          <div className="rounded-2xl bg-[#dcfce7] px-5 py-3 text-[26px] font-bold text-[#166534]">직접 입력한 무게는 입력하면 라벨이 나오고, 담으면 저장돼요</div>
+          <div className="rounded-2xl bg-[#dcfce7] px-5 py-3 text-[26px] font-bold text-[#166534]">무게가 정해지면 라벨이 나오고, 담거나 내리면 저장돼요</div>
         )}
         <div className="flex flex-wrap gap-3 text-[24px] font-bold">
           <span className="rounded-full bg-[#dcfce7] px-5 pb-[calc(.5rem+.12em)] pt-2 text-[#166534]">초록 · 저장됐어요</span>
