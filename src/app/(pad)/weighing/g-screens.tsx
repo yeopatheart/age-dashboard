@@ -117,7 +117,7 @@ export function GramScreen({
 
   return (
     <>
-      <PadTop title={`${tile.name} · ${line.customer}`} color={color} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
+      <PadTop title={`${tile.name} · ${line.customer}`} color={color} back={{ label: '상품 고르기', onClick: onBack }} scaleConnected={scaleConnected} onHelp={onHelp} />
       <PadBody className="flex flex-col gap-[14px]">
         <div className="flex flex-none gap-6" style={{ height: TOP_H }}>
           <div className="flex flex-none flex-col justify-between rounded-3xl border-[3px] border-slate-200 bg-white p-4" style={{ width: WEIGHT_W }}>

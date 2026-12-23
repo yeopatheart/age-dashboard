@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { can, requireMenu } from '@/lib/permissions/access';
+import { can, firstAllowedHref, requireMenu } from '@/lib/permissions/access';
 import { createClient } from '@/lib/supabase/server';
 import { todayKST } from '@/lib/order-date';
 import { loadWeighLines } from '@/lib/weighing/load-lines';
@@ -7,7 +7,7 @@ import { loadWeighings, loadWeighMethods } from '@/lib/weighing/load-weighings';
 import { recordsFromRows, unprintedJobs } from '@/lib/weighing/store';
 import { loadWeighLabel } from '@/lib/weighing/label-settings-server';
 import { rowsOrMissing, valueOrMissing } from '@/lib/supabase/missing-table';
-import { WeighingClient } from './weighing-client';
+import { WeighingPad } from './weighing-pad';
 
 export const metadata: Metadata = { title: '계량' };
 
@@ -32,5 +32,5 @@ export default async function WeighingPage({ searchParams }: { searchParams: Pro
   const records = recordsFromRows(saved.rows, known);
   const unprinted = mode === 'live' ? unprintedJobs(saved.rows, known) : []; // 오늘 저장은 했는데 라벨이 안 나간 기록
   // 머리줄의 설정 버튼은 "라벨 설정" 메뉴를 볼 수 있는 계정에만 보인다(계량대 전용 계정은 누르면 되돌아오므로 숨긴다).
-  return <WeighingClient lines={lines} initialRecords={records} initialMethods={methodResult.value ?? {}} unprinted={unprinted} labelSettings={labelSettings} mode={mode} settingsHref={can(access, 'labels:view') ? '/labels' : null} />;
+  return <WeighingPad loadedAt={new Date().getTime()} lines={lines} initialRecords={records} initialMethods={methodResult.value ?? {}} unprinted={unprinted} labelSettings={labelSettings} mode={mode} orderDate={orderDate} exitHref={firstAllowedHref(access, 'weighing')} settingsHref={can(access, 'labels:view') ? '/labels' : null} />;
 }
