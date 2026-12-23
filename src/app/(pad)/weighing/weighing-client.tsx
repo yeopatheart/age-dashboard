@@ -5,7 +5,7 @@ import { fakeGramWeightG, fakeWeightG } from '@/lib/weighing/fake-weight';
 import { useFakeScale } from '@/lib/weighing/fake-scale';
 import { ZERO_CHECK_G } from '@/lib/weighing/scale-reading';
 import { groupTiles, orderTiles, type ProductTile, type WeighLine, type WeighMethod } from '@/lib/weighing/lines';
-import { boxNoOf, gGoalG, gStatusOf, gTotalG, isLineDone, isTileDone, openLines, rankLines, savesOf, type WeighRecord } from '@/lib/weighing/session';
+import { boxNoOf, dropRecord, gGoalG, gStatusOf, gTotalG, isLineDone, isTileDone, openLines, rankLines, type WeighRecord } from '@/lib/weighing/session';
 import type { WeighLabelSettings } from '@/lib/weighing/label-settings';
 import { labelStateOf, type LabelJob } from '@/lib/weighing/print-queue';
 import { shouldPersist } from '@/lib/weighing/store';
@@ -18,6 +18,7 @@ import { PadTools } from './pad-tools';
 import { fmt, HelpSheet, PadModeContext, PadSettingsContext, PadTop } from './pad-ui';
 import { usePrinter } from './printer-context';
 import { PagerButtons, ProductPick } from './product-pick';
+import { DeleteDialog, RecordsSheet } from './records-panel';
 import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen, type LabelLine, type SaveState } from './weigh-screens';
 import { WeightPad } from './weight-pad';
 
@@ -68,6 +69,9 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
   const [countOpen, setCountOpen] = useState(false);
   const [lastGId, setLastGId] = useState<string | null>(null); // "방금 것 지우기"로 지울 수 있는 g 주문 기록
   const [finishAsk, setFinishAsk] = useState<string | null>(null); // 주문과 다른데 끝내도 되는지 묻는 중인 줄
+  const [recordsOpen, setRecordsOpen] = useState(false); // 담은 기록 모두 보기
+  const [deleteId, setDeleteId] = useState<string | null>(null); // 지울지 묻는 중인 기록
+  const [initialIds] = useState(() => new Set(initialRecords.map((r) => r.id)));
   const saveChain = useRef<Promise<void>>(Promise.resolve()); // 서버 요청을 순서대로 보낸다(담고 곧바로 되돌려도 저장이 먼저 간다)
   const placedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { printer, snap } = usePrinter();
@@ -187,6 +191,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
   const gMethod: WeighMethod | null = tile && tile.unit === 'kg' ? (methods[tile.name] ?? null) : null;
   const gLine: WeighLine | undefined = screen.name === 'gram' ? (open.find((l) => l.itemId === gPickId) ?? open[0]) : undefined;
   const zeroCheck = !manual && scale.connected && scale.weightG > 0 && scale.weightG < ZERO_CHECK_G;
+  const deleting = records.find((r) => r.id === deleteId);
   const tileHasRecords = tile ? records.some((r) => tile.lines.some((l) => l.itemId === r.itemId)) : false;
   const clearGram = () => {
     setBasketCount(null);
@@ -237,10 +242,9 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
 
   const save = (line: WeighLine, grams: number) => {
     if (screen.name !== 'wait') return;
-    const saves = savesOf(records, line.itemId);
     const pending = pendingLabel.current;
     const matched = pending !== null && pending.grams === grams ? pending : null; // 무게를 확정할 때 이미 나간(또는 줄 선) 라벨
-    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: line.itemId, grams, boxNo: boxNoOf(line, saves) ?? 0, manual, pieces: null, closes: false };
+    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: line.itemId, grams, boxNo: boxNoOf(line, records) ?? 0, manual, pieces: null, closes: false, at: new Date().getTime() };
     if (shouldPersist(live, manual || !fakeOn)) {
       persist(record);
       pendingLabel.current = null; // 그 라벨은 이제 이 기록의 것이다
@@ -297,7 +301,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     if (basket && basketCount === null) return;
     const pending = pendingLabel.current;
     const matched = !basket && pending !== null && pending.grams === grams ? pending : null; // 무게를 확정할 때 이미 줄 선 라벨
-    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: gLine.itemId, grams, boxNo: gLine.boxes[0] ?? 0, manual, pieces: basket ? basketCount : null, closes: false };
+    const record: WeighRecord = { id: matched?.id ?? crypto.randomUUID(), itemId: gLine.itemId, grams, boxNo: gLine.boxes[0] ?? 0, manual, pieces: basket ? basketCount : null, closes: false, at: new Date().getTime() };
     if (shouldPersist(live, manual || !fakeOn)) {
       persist(record);
       pendingLabel.current = null;
@@ -370,47 +374,51 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     else setFinishAsk(line.itemId);
   };
 
+  // 기록 하나를 지운다(되돌리기, 방금 것 지우기, 담은 기록의 X). 아직 줄 서 있던 라벨은 조용히 빠지고, 이미 나갔으면 붙인 라벨을 떼라고 알린다.
+  const removeRecord = (record: WeighRecord): WeighRecord[] => {
+    const next = dropRecord(records, record.id);
+    setRecords(next);
+    undone.current.add(record.id);
+    const printedBefore = initialIds.has(record.id) && record.pieces === null && !unprinted.some((j) => j.id === record.id); // 화면을 열기 전에 나간 라벨
+    if (printer.cancel(record.id) || printedBefore) showToast('붙인 라벨은 떼 주세요', 6000);
+    if (live && record.id in saveMap) {
+      setSaveMap((map) => Object.fromEntries(Object.entries(map).filter(([id]) => id !== record.id)));
+      enqueue(async () => {
+        const result = await voidWeighing(record.id).catch(() => ({ error: '인터넷이 끊겼어요' }));
+        if (result.error) showToast(`지운 기록을 서버에 알리지 못했어요: ${result.error}`, 6000);
+      });
+    }
+    return next;
+  };
+
   const undoG = () => {
     const record = records.find((r) => r.id === lastGId);
     if (!record) return;
     setLastGId(null);
     serialScale.takeBack(); // 아직 저울에 있으면 다시 담을 수 있게
-    undone.current.add(record.id);
-    setRecords((list) => list.filter((r) => r.id !== record.id));
-    if (printer.cancel(record.id)) showToast('붙인 라벨은 떼 주세요', 6000);
-    if (record.id in saveMap) {
-      setSaveMap((map) => Object.fromEntries(Object.entries(map).filter(([id]) => id !== record.id)));
-      enqueue(async () => {
-        const result = await voidWeighing(record.id).catch(() => ({ error: '인터넷이 끊겼어요' }));
-        if (result.error) showToast(`지운 기록을 서버에 알리지 못했어요: ${result.error}`);
-      });
-    }
+    removeRecord(record);
   };
 
   const undo = () => {
     if (screen.name !== 'placed') return;
     clearPlacedTimer();
     const record = records.find((r) => r.id === screen.recordId);
-    setRecords((list) => list.filter((r) => r.id !== screen.recordId));
     if (record) {
-      undone.current.add(record.id);
-      // 아직 줄 서 있던 라벨은 조용히 빠지고, 이미 나갔거나 나가는 중이면 붙인 라벨을 떼라고 알린다.
-      if (printer.cancel(record.id)) showToast('붙인 라벨은 떼 주세요', 6000);
-    }
-    if (record && record.id in saveMap) {
-      setSaveMap((map) => Object.fromEntries(Object.entries(map).filter(([id]) => id !== record.id)));
-      enqueue(async () => {
-        const result = await voidWeighing(record.id).catch(() => ({ error: '인터넷이 끊겼어요' }));
-        if (result.error) showToast(`되돌린 기록을 서버에 알리지 못했어요: ${result.error}`);
-      });
-    }
-    if (record) {
+      removeRecord(record);
       setPickId(record.itemId);
       if (record.manual) setManualG(record.grams); // 손으로 넣은 무게는 그 값을 그대로 되살린다
       else if (fakeOn) fake.put(record.grams); // 되돌리면 그 생선이 다시 저울에 올라간 것처럼 본다
       else serialScale.takeBack(); // 아직 저울에 있으면 그 무게가 다시 보이고, 내렸으면 다시 올리기를 기다린다
     }
     setScreen({ name: 'wait', key: screen.key });
+  };
+
+  // 담은 기록의 X에서 "지울게요": 끝난 상품이었으면 남은 고객이 생기므로 다시 재는 화면으로 연다.
+  const confirmDelete = (record: WeighRecord) => {
+    setDeleteId(null);
+    if (record.id === lastGId) setLastGId(null);
+    const next = removeRecord(record);
+    if (screen.name === 'done' && tile && !isTileDone(tile, next)) setScreen(tile.unit === 'kg' ? { name: 'gram', key: tile.key } : { name: 'wait', key: tile.key });
   };
 
   const putFish = (kind: 'good' | 'bad') => {
@@ -443,6 +451,9 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     setScreen({ name: 'pick' });
   };
 
+  const doneView = (t: ProductTile) => (
+    <DoneScreen tile={t} records={records} scaleConnected={scale.connected} onDelete={setDeleteId} onAllRecords={() => setRecordsOpen(true)} onHome={goHome} onBack={goHome} onHelp={() => setHelpOpen(true)} />
+  );
   let view;
   if (screen.name === 'pick' || !tile) {
     view = (
@@ -457,7 +468,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
       </>
     );
   } else if (screen.name === 'done') {
-    view = <DoneScreen tile={tile} records={records} scaleConnected={scale.connected} onHome={goHome} onBack={goHome} onHelp={() => setHelpOpen(true)} />;
+    view = doneView(tile);
   } else if (screen.name === 'gram') {
     view =
       gLine && gMethod ? (
@@ -488,12 +499,13 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
           onCount={() => setCountOpen(true)}
           onPickLine={setGPickId}
           onUndo={undoG}
+          onAllRecords={() => setRecordsOpen(true)}
           onMethod={() => setMethodSheet(tile.key)}
           onBack={goHome}
           onHelp={() => setHelpOpen(true)}
         />
       ) : (
-        <DoneScreen tile={tile} records={records} scaleConnected={scale.connected} onHome={goHome} onBack={goHome} onHelp={() => setHelpOpen(true)} />
+        doneView(tile)
       );
   } else if (screen.name === 'placed') {
     const record = records.find((r) => r.id === screen.recordId);
@@ -508,6 +520,8 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
         weightG={scale.weightG}
         zeroCheck={scale.connected && scale.weightG > 0 && scale.weightG < ZERO_CHECK_G}
         onManual={() => setPadOpen(true)}
+        onDelete={setDeleteId}
+        onAllRecords={() => setRecordsOpen(true)}
         onBack={goHome}
         onHelp={() => setHelpOpen(true)}
       />
@@ -625,6 +639,8 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
             </div>
           </div>
         )}
+        {recordsOpen && tile && <RecordsSheet tile={tile} records={records} onDelete={setDeleteId} onClose={() => setRecordsOpen(false)} />}
+        {deleting && <DeleteDialog customer={lines.find((l) => l.itemId === deleting.itemId)?.customer ?? ''} record={deleting} onConfirm={() => confirmDelete(deleting)} onClose={() => setDeleteId(null)} />}
         {helpOpen && <HelpSheet onClose={() => setHelpOpen(false)} />}
       </PadStage>
       </PadModeContext.Provider>

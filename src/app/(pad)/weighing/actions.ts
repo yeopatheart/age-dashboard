@@ -87,13 +87,22 @@ export async function saveWeighing(input: SaveWeighingInput): Promise<{ error: s
 export async function voidWeighing(id: string): Promise<{ error: string | null }> {
   await requirePermission('weighing:view');
   if (!isUuid(id)) return { error: '기록 번호가 맞지 않아요.' };
-  const supabase = await createClient();
-  const { error } = await (supabase as unknown as SupabaseClient).from('weighings').update({ voided_at: new Date().toISOString() }).eq('id', id).is('voided_at', null);
+  const supabase = (await createClient()) as unknown as SupabaseClient;
+  const { data, error } = await supabase
+    .from('weighings')
+    .update({ voided_at: new Date().toISOString() })
+    .eq('id', id)
+    .is('voided_at', null)
+    .select('order_item_id')
+    .maybeSingle<{ order_item_id: string | null }>();
   if (error) {
     if (missingTable(error.message) !== null) return { error: TABLE_MISSING };
-    return { error: `되돌리지 못했어요: ${error.message}` };
+    return { error: `지우지 못했어요: ${error.message}` };
   }
-  return { error: null };
+  if (!data?.order_item_id) return { error: null }; // 저장된 적이 없거나 이미 지운 기록
+  // 끝낸 g 주문 줄이었으면 남은 기록의 "끝냈다" 표시도 풀어 줄을 다시 연다.
+  const { error: reopenError } = await supabase.from('weighings').update({ closes_line: false }).eq('order_item_id', data.order_item_id).eq('closes_line', true).is('voided_at', null);
+  return { error: reopenError ? `기록은 지웠지만 고객을 다시 열지 못했어요: ${reopenError.message}` : null };
 }
 
 // 라벨이 프린터로 나갔다고 그 기록에 적는다(안 뽑힌 라벨을 나중에 찾는 데 쓴다). 이미 적혀 있으면 아무 일도 없다.

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBoxNo, checkGrams, checkPieces, isUuid, MAX_PIECES, MAX_SAVE_GRAMS, recordsFromRows, shouldPersist, unprintedJobs, type WeighingRow } from './weighing/store.ts';
 
+const AT = Date.parse('2026-12-18T09:30:00.000Z');
 const row = (id: string, itemId: string | null, grams: number, boxNo: number, manual: boolean, printedAt: string | null = null, pieces: number | null = null, closes = false): WeighingRow => ({
   id,
   order_item_id: itemId,
@@ -50,9 +51,9 @@ test('rows become records and rows of unknown items are dropped', () => {
     row('r5', 'b', 3240, 0, true, null, 12, true),
   ];
   assert.deepEqual(recordsFromRows(rows, new Set(['a', 'b'])), [
-    { id: 'r1', itemId: 'a', grams: 1870, boxNo: 2, manual: true, pieces: null, closes: false },
-    { id: 'r4', itemId: 'b', grams: 500, boxNo: 0, manual: false, pieces: null, closes: false },
-    { id: 'r5', itemId: 'b', grams: 3240, boxNo: 0, manual: true, pieces: 12, closes: true },
+    { id: 'r1', itemId: 'a', grams: 1870, boxNo: 2, manual: true, pieces: null, closes: false, at: AT },
+    { id: 'r4', itemId: 'b', grams: 500, boxNo: 0, manual: false, pieces: null, closes: false, at: AT },
+    { id: 'r5', itemId: 'b', grams: 3240, boxNo: 0, manual: true, pieces: 12, closes: true, at: AT },
   ]);
 });
 
