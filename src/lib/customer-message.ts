@@ -10,6 +10,7 @@ export interface MessageRow {
   quantity: number;
   unit: string;
   secondaryWeightKg: number | null; // 수량에 딸린 부가중량(예: 3미 + 1.3kg). 없으면 null
+  weighedOrder: string | null; // 잰 무게로 청구하는 줄의 주문 수량("9미"). 메시지에 마리 수와 무게를 함께 쓴다
   price: number | null;
 }
 
@@ -46,8 +47,10 @@ export function formatMessageDate(orderDate: string): string {
   return `${Number(m)}/${Number(d)}`;
 }
 
+// 잰 무게로 청구하는 줄은 고객이 주문한 마리 수와 무게를 함께 쓴다("9미 (2.26kg)", 사용자 결정 2026-12-24).
 // 수량 글: 수량 + 단위, 부가중량이 있으면 이어 붙인다("3미" + 1.3kg → "3미1.3키로"). 고객에게 보내는 글이라 kg이 아니라 "키로"로 쓴다.
-export function messageQuantity(r: Pick<MessageRow, 'quantity' | 'unit' | 'secondaryWeightKg'>): string {
+export function messageQuantity(r: Pick<MessageRow, 'quantity' | 'unit' | 'secondaryWeightKg' | 'weighedOrder'>): string {
+  if (r.weighedOrder !== null) return `${r.weighedOrder} (${formatQuantity(r.quantity, r.unit)})`;
   const weight = r.secondaryWeightKg !== null && r.secondaryWeightKg > 0 ? `${Number(r.secondaryWeightKg.toFixed(3))}키로` : '';
   return `${formatQuantity(r.quantity, r.unit)}${weight}`;
 }

@@ -8,6 +8,7 @@ import type { IssuedReceiptKey } from '@/lib/settlement/receipt';
 import type { SalesRow } from '@/lib/settlement/sales';
 import { SHIPPING_METHODS, shippingKey, shippingLabel, shippingTotals, shippingUnit, type ShippingInput, type ShippingMethod, type ShippingRow } from '@/lib/settlement/shipping';
 import { SHEET_COLS, SHIPPING_COLS, buildGroups, editLineCells, editShippingCells, groupTotals, isMultiCell, parseClipboard, withEffective, type SheetCol, type SheetGroup } from '@/lib/settlement/sheet';
+import { weighedNote } from '@/lib/settlement/weighed';
 import type { PurchaseEntry } from '@/lib/settlement/purchases';
 import { ReceiptIssuePanel } from './receipt-issue-panel';
 import { Cell } from './sheet-cell';
@@ -86,13 +87,20 @@ const GroupRows = memo(
           const r = base + i;
           const target: FlatRow = { kind: 'line', row: l };
           const name = `${g.customer} ${l.product}`;
+          const note = weighedNote(l);
+          const measured = l.weighed?.use === 'used' ? l.weighed.kg : null; // 칸을 비우면 돌아갈 잰 무게
           const origin = l.edited ? `주문 목록: ${l.original.product} ${quantityText(l.original.quantity)}${l.original.unit}` : undefined;
           return (
             <tr key={l.itemId} title={origin}>
               <td />
-              <td><Cell r={r} c="product" value={l.product} label={`${name} 품목`} disabled={!canEdit} edited={l.product !== l.original.product} onCommit={(text) => actions.commitCell(target, 'product', text)} /></td>
-              <td><Cell r={r} c="quantity" numeric value={quantityText(l.quantity)} label={`${name} 수량`} disabled={!canEdit} edited={l.quantity !== l.original.quantity} onCommit={(text) => actions.commitCell(target, 'quantity', text)} /></td>
-              <td><Cell r={r} c="unit" value={l.unit} label={`${name} 단위`} disabled={!canEdit} edited={l.unit !== l.original.unit} onCommit={(text) => actions.commitCell(target, 'unit', text)} /></td>
+              <td>
+                <span className="st-line-name">
+                  <Cell r={r} c="product" value={l.product} label={`${name} 품목`} disabled={!canEdit} edited={l.product !== l.original.product} onCommit={(text) => actions.commitCell(target, 'product', text)} />
+                  {note && <span className={`st-line-note${l.weighed?.use === 'mismatch' ? ' st-warn' : ''}`}>{note}</span>}
+                </span>
+              </td>
+              <td><Cell r={r} c="quantity" numeric value={quantityText(l.quantity)} label={`${name} 수량`} disabled={!canEdit} edited={l.quantity !== (measured ?? l.original.quantity)} onCommit={(text) => actions.commitCell(target, 'quantity', text)} /></td>
+              <td><Cell r={r} c="unit" value={l.unit} label={`${name} 단위`} disabled={!canEdit} edited={l.unit !== (measured === null ? l.original.unit : 'kg')} onCommit={(text) => actions.commitCell(target, 'unit', text)} /></td>
               <td><Cell r={r} c="unitPrice" numeric value={formatWon(l.unitPrice)} label={`${name} 단가`} disabled={!canEdit} muted={l.unitPriceOwn === null && l.unitPrice !== null} onCommit={(text) => actions.commitCell(target, 'unitPrice', text)} /></td>
               <td><Cell r={r} c="price" numeric value={formatWon(l.price)} label={`${name} 판매가`} disabled={!canEdit} muted={l.priceOwn === null && l.price !== null} onCommit={(text) => actions.commitCell(target, 'price', text)} /></td>
               <td><Cell r={r} c="memo" value={l.memo} label={`${name} 메모`} disabled={!canEdit} onCommit={(text) => actions.commitCell(target, 'memo', text)} /></td>
