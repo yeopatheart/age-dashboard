@@ -102,17 +102,19 @@ export function boxNoOf(line: WeighLine, records: WeighRecord[]): number | null 
 // 한 번 올릴 때 들어가는 마리 수(미 단위). 마리 수를 박스 수로 나눈다.
 export const fishPerWeighing = (line: WeighLine): number => line.quantity / needOf(line);
 
-// 상품 칸에 남은 양. 미 단위는 마리, kg 단위는 g(기록이 없는 동안은 주문 전체).
-export function leftOf(tile: ProductTile, records: WeighRecord[]): number {
-  let sum = 0;
+// 상품에 남은 양: 마리 수 주문은 마리(mi), 무게 주문은 g. 둘은 합칠 수 없어서 따로 센다.
+export interface Left {
+  mi: number;
+  g: number;
+}
+export function leftOf(tile: ProductTile, records: WeighRecord[]): Left {
+  const left: Left = { mi: 0, g: 0 };
   for (const line of tile.lines) {
-    if (tile.unit === 'kg') {
-      if (!isLineDone(line, records)) sum += Math.max(0, gGoalG(line) - gTotalG(records, line.itemId));
-    } else {
-      sum += (line.quantity * Math.max(0, needOf(line) - savesOf(records, line.itemId))) / needOf(line);
-    }
+    if (isLineDone(line, records)) continue;
+    if (line.unit === 'kg') left.g += Math.max(0, gGoalG(line) - gTotalG(records, line.itemId));
+    else left.mi += (line.quantity * (needOf(line) - savesOf(records, line.itemId))) / needOf(line);
   }
-  return Math.round(sum * 10) / 10;
+  return { mi: Math.round(left.mi * 10) / 10, g: Math.round(left.g) };
 }
 
 // ───────── g 주문(무게로 받은 주문) ─────────
@@ -191,7 +193,7 @@ export function sizeText(size: SizeRange | null): string {
   return `요구 ${g(size.maxG as number)} 이하`;
 }
 
-// 상품 고르기의 kg 상품 잔량: g을 kg으로 바꿔 쓴다. 37000 → "37kg", 2500 → "2.5kg", 1250 → "1.25kg"(소수 둘째 자리까지).
+// 상품 고르기의 무게 주문 잔량: g을 kg으로 바꿔 쓴다. 37000 → "37kg", 2500 → "2.5kg", 1250 → "1.25kg"(소수 둘째 자리까지).
 export function kgText(grams: number): string {
   return `${(Math.round(grams) / 1000).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}kg`;
 }

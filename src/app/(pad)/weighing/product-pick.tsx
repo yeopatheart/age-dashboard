@@ -79,7 +79,7 @@ export function ProductPick({ ordered, records, page, undecided, onOpen }: Props
           const left = leftOf(tile, records);
           const nameText = done ? `${tile.name} ✓` : tile.name;
           const nameFont = fitFontPx(nameText, innerW, nameMax, 18);
-          const leftText = tile.unit === 'kg' ? kgText(left) : `${fmt(left)}미`; // 상품 고르기에서만 kg 상품을 kg으로 보인다(재는 화면은 g)
+          const leftText = [left.mi > 0 ? `${fmt(left.mi)}미` : '', left.g > 0 ? kgText(left.g) : ''].filter(Boolean).join(' + ') || '0'; // 상품 고르기에서만 무게를 kg으로 보인다(재는 화면은 g)
           const withCustomers = `잔량 ${leftText} · 고객 ${customersLeft(tile, records)}곳`;
           const qtyText = waiting > 0 ? `${done ? '완료' : `잔량 ${leftText}`} · 미정 ${waiting}곳` : done ? '완료' : estimateEm(withCustomers) * qtyMax <= innerW ? withCustomers : `잔량 ${leftText}`;
           const qtyFont = fitFontPx(qtyText, innerW, qtyMax, 16);

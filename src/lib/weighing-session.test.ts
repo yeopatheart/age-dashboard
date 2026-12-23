@@ -8,7 +8,7 @@ function line(id: string, dailyId: string, quantity: number, boxes: number[], si
   return { itemId: id, dailyId, customer: dailyId, product: '활전갱이', unit: 'mi', quantity, boxes, size };
 }
 function tile(lines: WeighLine[]): ProductTile {
-  return { key: '활전갱이|mi', name: '활전갱이', unit: 'mi', lines };
+  return { key: '활전갱이', name: '활전갱이', lines };
 }
 function rec(itemId: string, id = '1'): WeighRecord {
   return { id, itemId, product: '활전갱이', customer: itemId, grams: 1000, boxNo: 1, manual: false, pieces: null, closes: false, at: 0, edited: false };
@@ -19,9 +19,9 @@ function gRec(itemId: string, id: string, grams: number, pieces: number | null =
 
 test('left quantity and progress follow saved weighings', () => {
   const t = tile([line('a', 'A', 10, [1]), line('b', 'B', 8, [1, 2])]);
-  assert.equal(leftOf(t, []), 18);
-  assert.equal(leftOf(t, [rec('a')]), 8);
-  assert.equal(leftOf(t, [rec('a'), rec('b', '2')]), 4); // b는 박스 2개 중 1번만 담음
+  assert.equal(leftOf(t, []).mi, 18);
+  assert.equal(leftOf(t, [rec('a')]).mi, 8);
+  assert.equal(leftOf(t, [rec('a'), rec('b', '2')]).mi, 4); // b는 박스 2개 중 1번만 담음
   assert.equal(progressPct(t, [rec('a')]), 50);
   assert.equal(customersLeft(t, [rec('a')]), 1);
   assert.equal(isTileDone(t, [rec('a'), rec('b', '2')]), false);
@@ -29,8 +29,8 @@ test('left quantity and progress follow saved weighings', () => {
 });
 
 test('kg tile left is the whole order in grams until it is weighed', () => {
-  const t: ProductTile = { key: '참쥐치|kg', name: '참쥐치', unit: 'kg', lines: [{ ...line('k', 'K', 3, [1]), unit: 'kg' }] };
-  assert.equal(leftOf(t, []), 3000);
+  const t: ProductTile = { key: '참쥐치', name: '참쥐치', lines: [{ ...line('k', 'K', 3, [1]), unit: 'kg' }] };
+  assert.equal(leftOf(t, []).g, 3000);
 });
 
 test('boxNoOf picks the first box that has no weight yet', () => {
@@ -100,7 +100,7 @@ test('kgText turns grams into kg with up to two decimals', () => {
 });
 
 const kgLine = (id: string, dailyId: string, quantity: number): WeighLine => ({ ...line(id, dailyId, quantity, [1]), unit: 'kg', product: '활고등어' });
-const kgTile = (lines: WeighLine[]): ProductTile => ({ key: '활고등어|kg', name: '활고등어', unit: 'kg', lines });
+const kgTile = (lines: WeighLine[]): ProductTile => ({ key: '활고등어', name: '활고등어', lines });
 
 test('a g-order line is done only when the worker closes it', () => {
   const l = kgLine('k', 'K', 3);
@@ -112,10 +112,10 @@ test('a g-order line is done only when the worker closes it', () => {
 
 test('g-order left grams shrink as weights are saved and drop to zero when closed', () => {
   const t = kgTile([kgLine('a', 'A', 3), kgLine('b', 'B', 2)]);
-  assert.equal(leftOf(t, []), 5000);
-  assert.equal(leftOf(t, [gRec('a', 'r1', 1200)]), 3800); // a 3000-1200 + b 2000
-  assert.equal(leftOf(t, [gRec('a', 'r1', 3500)]), 2000); // 주문보다 많이 담으면 그 줄 남은 양은 0(음수 없음)
-  assert.equal(leftOf(t, [gRec('a', 'r1', 1200, null, true)]), 2000); // 끝낸 줄은 남은 양에 안 센다
+  assert.equal(leftOf(t, []).g, 5000);
+  assert.equal(leftOf(t, [gRec('a', 'r1', 1200)]).g, 3800); // a 3000-1200 + b 2000
+  assert.equal(leftOf(t, [gRec('a', 'r1', 3500)]).g, 2000); // 주문보다 많이 담으면 그 줄 남은 양은 0(음수 없음)
+  assert.equal(leftOf(t, [gRec('a', 'r1', 1200, null, true)]).g, 2000); // 끝낸 줄은 남은 양에 안 센다
   assert.equal(isTileDone(t, [gRec('a', 'r1', 1200, null, true), gRec('b', 'r2', 2000, null, true)]), true);
 });
 
@@ -153,7 +153,7 @@ test('fitGroups: fills the rows, and the last card keeps its latest weights and 
 });
 
 test('dropRecord: deleting any weight of a finished g line opens the line again', () => {
-  const g: ProductTile = { key: '대삼치|kg', name: '대삼치', unit: 'kg', lines: [{ ...line('k', 'K', 3, [1]), unit: 'kg' }] };
+  const g: ProductTile = { key: '대삼치', name: '대삼치', lines: [{ ...line('k', 'K', 3, [1]), unit: 'kg' }] };
   const records = [gRec('k', '1', 1500), gRec('k', '2', 1500, null, true), gRec('z', '3', 900, null, true)];
   assert.equal(isTileDone(g, records), true);
   const next = dropRecord(records, '1');
@@ -186,4 +186,14 @@ test('moveRecord: the old line opens again and the new line gets its first empty
   assert.equal(isLineDone(from, next), false);
   assert.equal(isLineDone(to, next), false);
   assert.equal(moveRecord(records, '1', from), records);
+});
+
+test('one product with both kinds of orders is one tile, and is done only when both are done', () => {
+  const kg: WeighLine = { ...line('k', 'K', 3, [1]), unit: 'kg' };
+  const t = tile([line('a', 'A', 4, [1]), kg]);
+  assert.deepEqual(leftOf(t, []), { mi: 4, g: 3000 });
+  assert.deepEqual(leftOf(t, [rec('a'), gRec('k', '2', 1200)]), { mi: 0, g: 1800 });
+  assert.equal(isTileDone(t, [rec('a')]), false);
+  assert.equal(isTileDone(t, [rec('a'), gRec('k', '2', 3000, null, true)]), true);
+  assert.equal(customersLeft(t, [rec('a')]), 1);
 });

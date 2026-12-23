@@ -2,9 +2,10 @@
 
 import { estimateEm, fitFontPx } from '@/lib/weighing/fit-text';
 import type { ProductTile, WeighLine, WeighMethod } from '@/lib/weighing/lines';
-import { gGoalG, gPieces, gRangeText, gStatusOf, gTotalG, isLineDone, type GStatus, type WeighRecord } from '@/lib/weighing/session';
+import { gGoalG, gPieces, gRangeText, gStatusOf, gTotalG, type GStatus, type WeighRecord } from '@/lib/weighing/session';
 import { fmt, PadBody, PadTop, productColor } from './pad-ui';
-import { CustomerGrid, type CustomerItem } from './customer-grid';
+import { CustomerGrid } from './customer-grid';
+import { itemOf } from './customer-items';
 
 // g 주문(무게로 받은 주문) 계량 화면: 한 마리씩 재는 상품과 바구니째 재는 상품이 같은 화면을 쓴다.
 // 위: 무게 카드 + 지금 고객 카드 / 가운데: 담기·끝내기 버튼과 담은 칩 / 아래: 다른 고객.
@@ -15,7 +16,8 @@ const TOP_H = 184;
 const ACT_H = 80;
 const CHIP_H = 56;
 const AREA_W = 1284;
-const GRID_H = 672 - TOP_H - ACT_H - CHIP_H - 3 * 14 - 34 - 6;
+const METHOD_H = 56; // 재는 방식 버튼 줄
+const GRID_H = 672 - TOP_H - ACT_H - CHIP_H - METHOD_H - 3 * 14 - 8;
 const TAG = 'inline-flex h-[44px] flex-none items-center whitespace-nowrap rounded-full px-4 pb-[.12em] font-bold leading-none';
 const GHOST = 'inline-flex h-[44px] flex-none items-center whitespace-nowrap rounded-xl border-[3px] bg-white px-3 pb-[.12em] text-[22px] font-bold leading-none';
 
@@ -31,23 +33,8 @@ export const methodText = (method: WeighMethod): string => (method === 'piece' ?
 // 이 줄의 담은 기록을 칩 글자로: 한 마리씩 "512g" · 바구니째 "3,240g · 12마리".
 const chipText = (r: WeighRecord): string => `${fmt(r.grams)}g${r.pieces ? ` · ${r.pieces}마리` : ''}`;
 
-export function gLineItem(line: WeighLine, records: WeighRecord[]): CustomerItem {
-  const done = isLineDone(line, records);
-  const total = gTotalG(records, line.itemId);
-  const status = gStatusOf(gGoalG(line), total, total > 0 ? 1 : 0);
-  return {
-    key: line.itemId,
-    name: line.customer,
-    box: line.boxes[0] ?? null,
-    done,
-    qty: `주문 ${fmt(gGoalG(line))}g`,
-    req: done ? '끝' : total > 0 ? `담은 ${fmt(total)}g` : '아직 안 담음',
-    tone: done ? 'done' : status === 'ok' ? 'ok' : status === 'more' ? 'bad' : 'free',
-  };
-}
-
 export function GramScreen({
-  tile, line, method, records, leftovers, phase, weightG, manual, count, scaleConnected, zeroCheck, others, finished, canUndo, methodLocked,
+  tile, line, method, records, leftovers, phase, weightG, manual, count, scaleConnected, zeroCheck, others, finished, canUndo,
   onSave, onFinish, onManual, onCancelManual, onCount, onPickLine, onUndo, onAllRecords, onMethod, onBack, onHelp,
 }: {
   tile: ProductTile;
@@ -61,10 +48,9 @@ export function GramScreen({
   count: number | null; // 바구니째: 이번 바구니의 마리 수(아직 안 적었으면 null)
   scaleConnected: boolean;
   zeroCheck: boolean;
-  others: WeighLine[]; // 아직 안 끝난 다른 고객
+  others: WeighLine[]; // 아직 안 끝난 다른 고객(마리 수로 주문한 고객도 함께)
   finished: WeighLine[];
   canUndo: boolean; // "방금 것 지우기"를 쓸 수 있는지
-  methodLocked: boolean; // 이 상품에 담은 기록이 있어 방식을 바꿀 수 없다
   onSave: () => void;
   onFinish: () => void;
   onManual: () => void;
@@ -73,7 +59,7 @@ export function GramScreen({
   onPickLine: (itemId: string) => void;
   onUndo: () => void;
   onAllRecords: () => void; // 이 상품에 담은 기록 모두 보기
-  onMethod: () => void;
+  onMethod: (method: WeighMethod) => void;
   onBack: () => void;
   onHelp: () => void;
 }) {
@@ -114,7 +100,7 @@ export function GramScreen({
   const longest = shown.reduce((m, r) => (chipText(r).length > m.length ? chipText(r) : m), '');
   const chipFont = fitFontPx(longest || '000g', Math.floor((AREA_W - 24 - 8 * 8 - 520) / Math.max(1, shown.length + (hidden > 0 ? 1 : 0))) - 28, 30, 18);
 
-  const items: CustomerItem[] = [...others.map((l) => gLineItem(l, records)), ...finished.map((l) => gLineItem(l, records))];
+  const items = [...others, ...finished].map((l) => itemOf(l, records));
 
   return (
     <>
@@ -227,27 +213,43 @@ export function GramScreen({
           </button>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-[6px]">
-          <div className="flex h-[34px] flex-none items-center justify-between text-[24px] text-slate-600">
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
+          <div className="flex flex-none items-center justify-between text-[24px] text-slate-600" style={{ height: METHOD_H }}>
             <span>다른 고객 · {others.length}곳 {others.length > 0 && '(누르면 그 고객으로 바꿔요)'}</span>
-            <button
-              type="button"
-              disabled={methodLocked}
-              onClick={onMethod}
-              className={`${GHOST} !h-[34px] ${methodLocked ? 'border-slate-200 text-slate-400' : 'border-[#003057] text-[#003057]'}`}
-            >
-              방식 · {methodText(method)}{methodLocked ? ' (담은 기록이 있어 바꿀 수 없어요)' : ''}
-            </button>
+            <MethodSwitch method={method} onChange={onMethod} />
           </div>
-          <CustomerGrid items={items} width={AREA_W} height={GRID_H} onPick={onPickLine} />
+          <CustomerGrid items={items} width={AREA_W} height={GRID_H} minRows={3} onPick={onPickLine} />
         </div>
       </PadBody>
     </>
   );
 }
 
-// 상품의 계량 방식을 처음 정할 때(또는 바꿀 때) 묻는다. 정하면 다음부터 이 상품은 바로 열린다.
-export function MethodSheet({ productName, current, onChoose, onClose }: { productName: string; current: WeighMethod | null; onChoose: (method: WeighMethod) => void; onClose: () => void }) {
+// 재는 방식 두 버튼. 언제든 눌러 바꾼다: 앞에 담은 기록은 그대로 두고 다음 생선부터 새 방식으로 잰다.
+function MethodSwitch({ method, onChange }: { method: WeighMethod; onChange: (method: WeighMethod) => void }) {
+  return (
+    <div role="group" aria-label="재는 방식" className="flex items-center gap-3">
+      <span className="text-[24px] font-bold text-slate-700">재는 방식</span>
+      <div className="flex h-[56px] rounded-2xl border-[3px] border-[#003057] bg-white p-[3px]">
+        {(['piece', 'basket'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={method === m}
+            onClick={() => method !== m && onChange(m)}
+            className={`flex items-center justify-center whitespace-nowrap rounded-xl px-6 pb-[.1em] text-[26px] font-black leading-none ${method === m ? 'bg-[#003057] text-white' : 'text-[#003057]'}`}
+          >
+            {method === m ? '✓ ' : ''}
+            {methodText(m)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 무게 주문이 있는 상품을 처음 열 때 재는 방식을 한 번 묻는다. 정하면 다음부터 바로 열리고, 재는 화면의 [재는 방식] 버튼으로 언제든 바꾼다.
+export function MethodSheet({ productName, onChoose, onClose }: { productName: string; onChoose: (method: WeighMethod) => void; onClose: () => void }) {
   const options: { method: WeighMethod; title: string; text: string }[] = [
     { method: 'piece', title: '한 마리씩', text: '큰 생선 · 한 마리를 올릴 때마다 무게를 담고, 마리마다 라벨이 나와요' },
     { method: 'basket', title: '바구니째', text: '작은 생선 · 바구니째 한 번에 재고 마리 수를 적어요. 라벨은 안 나와요' },
@@ -255,17 +257,17 @@ export function MethodSheet({ productName, current, onChoose, onClose }: { produ
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55">
       <div className="flex w-[1040px] flex-col gap-6 rounded-[28px] bg-white p-8">
-        <div className="text-[40px] font-black leading-tight text-[#003057]">{productName}은 어떻게 재요?</div>
-        <div className="text-[24px] text-slate-600">한 번 정하면 다음부터 이 상품은 그대로 열려요. 담은 기록이 없을 때는 언제든 바꿀 수 있어요.</div>
+        <div className="text-[40px] font-black leading-tight text-[#003057]">{productName} · 어떻게 재요?</div>
+        <div className="text-[24px] text-slate-600">한 번 정하면 다음부터 그대로 열려요. 재는 화면의 [재는 방식] 버튼으로 언제든 바꿀 수 있어요.</div>
         <div className="flex gap-5">
           {options.map((o) => (
             <button
               key={o.method}
               type="button"
               onClick={() => onChoose(o.method)}
-              className={`flex flex-1 flex-col items-start gap-3 rounded-3xl border-4 p-6 text-left ${current === o.method ? 'border-[#003057] bg-[#e8eef4]' : 'border-slate-300 bg-white'}`}
+              className={`flex flex-1 flex-col items-start gap-3 rounded-3xl border-4 p-6 text-left border-slate-300 bg-white`}
             >
-              <span className="text-[48px] font-black leading-none text-[#1a1a2e]">{o.title}{current === o.method ? ' ✓' : ''}</span>
+              <span className="text-[48px] font-black leading-none text-[#1a1a2e]">{o.title}</span>
               <span className="text-[26px] leading-snug text-slate-700">{o.text}</span>
             </button>
           ))}

@@ -16,11 +16,11 @@ export interface CustomerItem {
 const TONE: Record<CustomerItem['tone'], string> = { ok: 'text-[#15803d]', bad: 'text-[#b45309]', free: 'text-slate-500', done: 'text-slate-500' };
 const GRID_GAP = 10;
 
-export function CustomerGrid({ items, width, height, onPick }: { items: CustomerItem[]; width: number; height: number; onPick?: (key: string) => void }) {
+export function CustomerGrid({ items, width, height, minRows = 4, onPick }: { items: CustomerItem[]; width: number; height: number; minRows?: number; onPick?: (key: string) => void }) {
   const n = Math.max(1, items.length);
   const cols = Math.min(6, Math.max(4, Math.ceil(n / 4)));
   const rows = Math.ceil(n / cols);
-  const slots = Math.max(rows, 4); // 4줄까지는 칸 크기가 같고, 그보다 많으면 줄이 늘어 칸이 낮아진다
+  const slots = Math.max(rows, minRows); // minRows줄까지는 칸 크기가 같고, 그보다 많으면 줄이 늘어 칸이 낮아진다
   const cellH = Math.floor((height - (slots - 1) * GRID_GAP) / slots);
   const cellW = Math.floor((width - (cols - 1) * GRID_GAP) / cols);
   const mode: 'three' | 'two' | 'one' = cellH >= 92 ? 'three' : cellH >= 60 ? 'two' : 'one'; // 세 줄(이름·수량·요구) → 두 줄 → 한 줄
