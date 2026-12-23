@@ -1,9 +1,10 @@
 'use client';
 
+import { useContext } from 'react';
 import { estimateEm, fitFontPx, gridLayout } from '@/lib/weighing/fit-text';
 import { paginate, TILES_PER_PAGE, type ProductTile } from '@/lib/weighing/lines';
 import { customersLeft, isTileDone, kgText, leftOf, progressPct, type WeighRecord } from '@/lib/weighing/session';
-import { fmt, PadBody, productColor } from './pad-ui';
+import { fmt, PadBody, PadModeContext, productColor } from './pad-ui';
 
 const AREA_W = 1284; // 1340 - 좌우 여백 28×2
 const GAP = 12;
@@ -17,10 +18,11 @@ interface PagerProps {
 
 // 쪽 버튼: 머리줄 제목 옆에 놓는다. 쪽마다 "미완료 N"(안 끝난 상품 수)을 같이 보여 줘서 다른 쪽의 할 일이 숨지 않는다. 쪽이 하나면 아무것도 그리지 않는다.
 export function PagerButtons({ ordered, records, page, onPage }: PagerProps) {
+  const modeLabel = useContext(PadModeContext);
   const pages = paginate(ordered, TILES_PER_PAGE);
   if (pages.length < 2) return null;
   const current = Math.min(page, pages.length - 1);
-  const compact = pages.length > 5; // 쪽이 많으면 "남음" 글자를 빼고 숫자만 보여 머리줄에 맞춘다
+  const compact = pages.length > 2 || modeLabel !== null; // 자리가 모자라면 "미완료" 글자를 빼고 숫자만 보여 머리줄에 맞춘다
   return (
     <>
       {pages.map((list, index) => {

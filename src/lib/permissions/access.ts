@@ -55,8 +55,8 @@ export function can(access: Access | null, key: PermissionKey): boolean {
   return !!access && (access.isMaster || access.permissions.has(key));
 }
 
-export function firstAllowedHref(access: Access | null): string | null {
-  const menu = MENU_KEYS.find((m) => can(access, `${m}:view` as PermissionKey));
+export function firstAllowedHref(access: Access | null, except?: MenuKey): string | null {
+  const menu = MENU_KEYS.find((m) => m !== except && can(access, `${m}:view` as PermissionKey));
   if (menu) return MENU_DEFS[menu].href;
   return access?.isMaster ? '/users' : null;
 }

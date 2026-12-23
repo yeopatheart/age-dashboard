@@ -51,7 +51,7 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
   const customers = customersLeft(tile, records);
   return (
     <>
-      <PadTop title={tile.name} color={color} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
+      <PadTop title={tile.name} color={color} back={{ label: '상품 고르기', onClick: onBack }} scaleConnected={scaleConnected} onHelp={onHelp} />
       <PadBody className="flex items-stretch gap-6">
         <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-6">
           <div className="flex items-center gap-3 rounded-full border-[3px] bg-white px-6 pb-[calc(.5rem+.12em)] pt-2 text-[30px] font-bold" style={{ borderColor: color }}>
@@ -192,7 +192,7 @@ export function WeighScreen({ tile, records, phase, weightG, manual, ranked, cho
 
   return (
     <>
-      <PadTop title={`${tile.name}${line ? ` · ${line.customer}` : ''}`} color={color} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
+      <PadTop title={`${tile.name}${line ? ` · ${line.customer}` : ''}`} color={color} back={{ label: '상품 고르기', onClick: onBack }} scaleConnected={scaleConnected} onHelp={onHelp} />
       <PadBody className="flex flex-col gap-[14px]">
         <div className="flex flex-none gap-6" style={{ height: TOP_H }}>
           <div className="flex flex-none flex-col justify-between rounded-3xl border-[3px] border-slate-200 bg-white p-4" style={{ width: WEIGHT_W }}>
@@ -361,7 +361,7 @@ export function DoneScreen({ tile, records, scaleConnected, recordActions, onAll
   const customers = new Set(tile.lines.filter((l) => isLineDone(l, records)).map((l) => l.dailyId)).size;
   return (
     <>
-      <PadTop title={tile.name} color={productColor(tile.name)} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
+      <PadTop title={tile.name} color={productColor(tile.name)} back={{ label: '상품 고르기', onClick: onBack }} scaleConnected={scaleConnected} onHelp={onHelp} />
       <PadBody className="flex items-stretch gap-6">
         <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-5">
           <div className="text-[110px] leading-none text-[#16a34a]">✓</div>

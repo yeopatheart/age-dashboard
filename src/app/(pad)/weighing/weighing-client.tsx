@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fakeGramWeightG, fakeWeightG } from '@/lib/weighing/fake-weight';
 import { useFakeScale } from '@/lib/weighing/fake-scale';
@@ -9,6 +10,7 @@ import { boxNoOf, dropRecord, fitOf, gGoalG, gStatusOf, gTotalG, isLineDone, isT
 import type { WeighLabelSettings } from '@/lib/weighing/label-settings';
 import { labelStateOf, type LabelJob } from '@/lib/weighing/print-queue';
 import { shouldPersist } from '@/lib/weighing/store';
+import { usePrinter } from '@/lib/weighing/use-printer';
 import { serialScale, useSerialScale } from '@/lib/weighing/use-serial-scale';
 import { CountPad } from './count-pad';
 import { finishLine, markLabelPrinted, moveWeighing, saveWeighing, setWeighMethod, swapWeighings, voidWeighing } from './actions';
@@ -16,7 +18,6 @@ import { gLineItem, GramScreen, MethodSheet } from './g-screens';
 import { PadStage } from './pad-stage';
 import { PadTools } from './pad-tools';
 import { fmt, HelpSheet, PadModeContext, PadSettingsContext, PadTop } from './pad-ui';
-import { usePrinter } from './printer-context';
 import { PagerButtons, ProductPick } from './product-pick';
 import { DeleteDialog, MoveDialog, RecordsSheet, type RecordActions } from './records-panel';
 import { DoneScreen, lineItem, PlacedScreen, WaitScreen, WeighScreen, type LabelLine, type SaveState } from './weigh-screens';
@@ -37,15 +38,18 @@ function markIfBoth(id: string, printed: Set<string>, saved: Set<string>) {
 
 // 계량대 패드 본체. 오늘 주문에서 저울로 재거나 직접 입력한 무게는 담는 순간 서버에 저장하고(되돌리기도 서버에 반영), 가짜 저울 무게와 지난 날짜는 이 화면 안에서만 들고 있다.
 // 저장은 뒤에서 순서대로 보낸다: 화면은 기다리지 않고, 실패한 건은 "저장 안 됨" 띠에 남겨 다시 저장할 수 있다.
-export function WeighingClient({ lines, initialRecords, initialMethods, unprinted, labelSettings, mode, settingsHref }: {
+export function WeighingClient({ lines, initialRecords, initialMethods, unprinted, labelSettings, mode, orderDate, exitHref, settingsHref }: {
   lines: WeighLine[];
   initialRecords: WeighRecord[];
   initialMethods: Record<string, WeighMethod>; // 상품마다 정해 둔 g 주문 계량 방식
   unprinted: LabelJob[]; // 저장은 됐는데 라벨이 안 나간 오늘 기록
   labelSettings: WeighLabelSettings;
   mode: 'live' | 'past' | 'missing';
+  orderDate: string; // 보고 있는 주문 날짜(YYYY-MM-DD)
+  exitHref: string | null; // "나가기"가 가는 메뉴. 열 수 있는 메뉴가 계량뿐인 계정은 null이라 버튼이 안 보인다
   settingsHref: string | null;
 }) {
+  const router = useRouter();
   const live = mode === 'live';
   const real = useSerialScale();
   const fake = useFakeScale();
@@ -99,6 +103,18 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     });
     return () => printer.setOnPrinted(null);
   }, [printer, labelSettings, showToast]);
+  // 프린터는 이 화면을 나가도 계속 보낸다. 나가 있는 동안 나간 라벨은 돌아왔을 때 기록에 남긴다.
+  useEffect(() => {
+    const { printedIds: done } = printer.getSnapshot();
+    unprinted.filter((j) => done.includes(j.id)).forEach((j) => void markLabelPrinted(j.id).catch(() => undefined));
+  }, [printer, unprinted]);
+  // 무게만 정해지고 담지 않은 채 나가면 그 라벨은 뽑지 않는다.
+  useEffect(
+    () => () => {
+      if (pendingLabel.current) printer.cancel(pendingLabel.current.id);
+    },
+    [printer],
+  );
   useEffect(
     () => () => {
       if (placedTimer.current) clearTimeout(placedTimer.current);
@@ -202,6 +218,13 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     setGPickId(null);
     setLastGId(null);
     setFinishAsk(null);
+  };
+
+  // 계량 메뉴를 나간다. 저장 못 한 기록은 이 화면에만 있어서, 남아 있으면 나가지 않고 알린다.
+  const leave = () => {
+    if (failedCount > 0) showToast('저장 안 된 기록이 있어요. [다시 저장]을 먼저 눌러 주세요', 5000);
+    else if (Object.values(saveMap).includes('saving')) showToast('저장하는 중이에요. 잠시 뒤 다시 눌러 주세요');
+    else if (exitHref) router.push(exitHref);
   };
 
   const goHome = () => {
@@ -536,7 +559,8 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     view = (
       <>
         <PadTop
-          title={null}
+          title={`${Number(orderDate.slice(5, 7))}월 ${Number(orderDate.slice(8, 10))}일`}
+          back={exitHref ? { label: '나가기', onClick: leave, iconOnly: true } : undefined}
           scaleConnected={scale.connected}
           onHelp={() => setHelpOpen(true)}
           extra={<PagerButtons ordered={ordered} records={records} page={page} onPage={setPage} />}
@@ -630,7 +654,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
   }
 
   return (
-    <PadSettingsContext.Provider value={settingsHref}>
+    <PadSettingsContext.Provider value={failedCount > 0 ? null : settingsHref}>
       <PadModeContext.Provider value={live ? (fakeOn ? '가짜 저울 시험 중' : null) : MODE_LABEL[mode]}>
       <PadStage>
         {view}
