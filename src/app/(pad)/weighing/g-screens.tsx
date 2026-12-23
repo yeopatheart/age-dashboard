@@ -5,7 +5,7 @@ import type { ProductTile, WeighLine, WeighMethod } from '@/lib/weighing/lines';
 import { gGoalG, gPieces, gRangeText, gStatusOf, gTotalG, type GStatus, type WeighRecord } from '@/lib/weighing/session';
 import { fmt, PadBody, PadTop, productColor } from './pad-ui';
 import { CustomerGrid } from './customer-grid';
-import { itemOf } from './customer-items';
+import { goalText, itemOf } from './customer-items';
 
 // g 주문(무게로 받은 주문) 계량 화면: 한 마리씩 재는 상품과 바구니째 재는 상품이 같은 화면을 쓴다.
 // 위: 무게 카드 + 지금 고객 카드 / 가운데: 담기·끝내기 버튼과 담은 칩 / 아래: 다른 고객.
@@ -34,8 +34,8 @@ export const methodText = (method: WeighMethod): string => (method === 'piece' ?
 const chipText = (r: WeighRecord): string => `${fmt(r.grams)}g${r.pieces ? ` · ${r.pieces}마리` : ''}`;
 
 export function GramScreen({
-  tile, line, method, records, leftovers, phase, weightG, manual, count, scaleConnected, zeroCheck, others, finished, canUndo,
-  onSave, onFinish, onManual, onCancelManual, onCount, onPickLine, onUndo, onAllRecords, onMethod, onBack, onHelp,
+  tile, line, method, records, leftovers, phase, weightG, manual, count, scaleConnected, zeroCheck, others, finished, canUndo, shortText,
+  onSave, onFinish, onManual, onCancelManual, onCount, onPickLine, onUndo, onAllRecords, onShortage, onMethod, onBack, onHelp,
 }: {
   tile: ProductTile;
   line: WeighLine; // 지금 담는 고객 줄
@@ -58,6 +58,8 @@ export function GramScreen({
   onCount: () => void; // 마리 수 숫자 패드 열기
   onPickLine: (itemId: string) => void;
   onUndo: () => void;
+  shortText: string; // "물량이 모자라요" · "못 준 고객 2곳"
+  onShortage: () => void;
   onAllRecords: () => void; // 이 상품에 담은 기록 모두 보기
   onMethod: (method: WeighMethod) => void;
   onBack: () => void;
@@ -80,7 +82,7 @@ export function GramScreen({
   const badge = Math.round(nameFont * 1.2);
   const plain = mine.length > 0 ? `담은 ${fmt(pieces)}마리 · 합계 ${fmt(total)}g` : STATUS.none.text;
   const plainFont = fitFontPx(plain, 420, 26, 18);
-  const range = `주문 ${fmt(goal)}g · ${gRangeText(goal)}`;
+  const range = `${goalText(line)} · ${gRangeText(goal)}`;
   const rangeFont = fitFontPx(range, CARD_INNER_W - estimateEm(plain) * plainFont - 14 - 8, 24, 14); // 남는 폭에 맞춰 줄인다(말줄임 없음)
   const gaugeMax = goal * 1.3;
   const pct = (g: number): number => Math.min(100, Math.max(0, (g / gaugeMax) * 100));
@@ -215,7 +217,10 @@ export function GramScreen({
 
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           <div className="flex flex-none items-center justify-between text-[24px] text-slate-600" style={{ height: METHOD_H }}>
-            <span>다른 고객 · {others.length}곳 {others.length > 0 && '(누르면 그 고객으로 바꿔요)'}</span>
+            <span>다른 고객 · {others.length}곳</span>
+            <button type="button" onClick={onShortage} className="ml-6 mr-auto flex h-[56px] items-center whitespace-nowrap rounded-2xl border-[3px] border-[#f59e0b] bg-[#fffbeb] px-6 pb-[.1em] text-[24px] font-bold leading-none text-[#92400e]">
+              {shortText}
+            </button>
             <MethodSwitch method={method} onChange={onMethod} />
           </div>
           <CustomerGrid items={items} width={AREA_W} height={GRID_H} minRows={3} onPick={onPickLine} />

@@ -11,7 +11,7 @@ export async function loadWeighings(supabase: unknown, orderDate: string): Promi
     (from, to) =>
       db
         .from('weighings')
-        .select('id, order_item_id, grams, box_no, manual, pieces, closes_line, product_name, customer_name, created_at, label_printed_at, edited_at')
+        .select('id, order_item_id, grams, box_no, manual, pieces, fish_count, closes_line, product_name, customer_name, created_at, label_printed_at, edited_at')
         .eq('order_date', orderDate)
         .is('voided_at', null)
         .order('created_at')
@@ -31,4 +31,14 @@ export async function loadWeighMethods(supabase: unknown): Promise<Record<string
   const methods: Record<string, WeighMethod> = {};
   for (const row of rows) if (isWeighMethod(row.method)) methods[row.product_name] = row.method;
   return methods;
+}
+
+// 물량이 모자라 주문보다 적게 주기로 한 줄(주문 줄 id → 줄 수 있는 양).
+export async function loadShortages(supabase: unknown, orderDate: string): Promise<Record<string, number>> {
+  const db = supabase as SupabaseClient;
+  const rows = await fetchAll<{ order_item_id: string; allowed: number }>(
+    (from, to) => db.from('weigh_shortages').select('order_item_id, allowed').eq('order_date', orderDate).order('order_item_id').range(from, to),
+    '물량 부족 조회 실패: ',
+  );
+  return Object.fromEntries(rows.map((r) => [r.order_item_id, r.allowed]));
 }

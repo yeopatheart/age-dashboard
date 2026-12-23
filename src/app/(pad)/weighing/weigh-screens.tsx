@@ -2,10 +2,10 @@
 
 import { estimateEm, fitFontPx } from '@/lib/weighing/fit-text';
 import type { ProductTile, WeighLine } from '@/lib/weighing/lines';
-import { boxNoOf, customersLeft, isLineDone, kgText, leftOf, needOf, sizeText, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
+import { boxNoOf, customersLeft, fishNow, isLineDone, kgText, leftOf, needOf, sizeText, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
 import { serialScale, useSerialScale, type SerialScaleSnapshot } from '@/lib/weighing/use-serial-scale';
 import { CustomerGrid } from './customer-grid';
-import { itemOf, lineItem } from './customer-items';
+import { fish, itemOf, lineItem } from './customer-items';
 import { fmt, PadBody, PadTop, productColor } from './pad-ui';
 import { RecordsPanel, type RecordActions } from './records-panel';
 
@@ -18,7 +18,7 @@ function scaleHelp({ status, message }: SerialScaleSnapshot): string {
   return message || '[저울 연결하기]를 눌러 저울을 골라 주세요';
 }
 
-export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, zeroCheck, onManual, onGram, recordActions, onAllRecords, onBack, onHelp }: {
+export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, zeroCheck, onManual, onGram, shortText, onShortage, recordActions, onAllRecords, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   leftovers: WeighRecord[]; // 이 상품에 담았는데 주문에서 빠진 기록
@@ -27,6 +27,8 @@ export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, 
   zeroCheck: boolean; // 영점 확인이 필요한 가벼운 무게
   onManual: () => void; // 저울을 못 쓸 때 무게를 손으로 입력
   onGram: () => void; // 무게로 주문한 고객에게 담기
+  shortText: string; // "물량이 모자라요" · "못 준 고객 2곳"
+  onShortage: () => void;
   recordActions: RecordActions;
   onAllRecords: () => void;
   onBack: () => void;
@@ -104,13 +106,18 @@ export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, 
                   무게로 주문한 고객 {gramCount}곳 담기 · 남은 {kgText(left.g)} →
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onManual}
-                className="flex h-[72px] items-center justify-center rounded-2xl border-[3px] border-slate-400 bg-white px-10 pb-[.12em] text-[28px] font-bold leading-none text-slate-700"
-              >
-                저울이 안 될 때 · 무게 직접 입력
-              </button>
+              <div className="flex gap-4">
+                <button
+                  type="button"
+                  onClick={onManual}
+                  className="flex h-[72px] items-center justify-center rounded-2xl border-[3px] border-slate-400 bg-white px-10 pb-[.12em] text-[28px] font-bold leading-none text-slate-700"
+                >
+                  무게 직접 입력
+                </button>
+                <button type="button" onClick={onShortage} className="flex h-[72px] items-center justify-center rounded-2xl border-[3px] border-[#f59e0b] bg-[#fffbeb] px-10 pb-[.12em] text-[28px] font-bold leading-none text-[#92400e]">
+                  {shortText}
+                </button>
+              </div>
             </>
           )}
         </div>
@@ -170,7 +177,8 @@ export function WeighScreen({ tile, records, phase, weightG, manual, ranked, cho
   const nameFont = fitFontPx(title, REC_INNER_W - 14 - 14 - BTN_W - 110, 46, 26);
   const badgeSz = Math.round(nameFont * 1.2); // 번호 칸 높이 = 고객명 글자 한 줄 높이
 
-  const prodText = line ? `${tile.name} ${fmt(line.quantity)}미` : tile.name;
+  const now = line ? fishNow(line, records) : 0; // 이번에 올린 마리 수. 박스가 둘이거나 주문이 늘어 일부만 더 재면 주문보다 적다
+  const prodText = !line ? tile.name : now === line.quantity ? `${tile.name} ${fmt(now)}미` : `${tile.name} ${fish(now)}미 (주문 ${fmt(line.quantity)}미)`;
   const boxText = line && need > 1 && boxNo != null ? `박스 ${line.boxes.indexOf(boxNo) + 1}/${need}` : '';
   let reqText = '안정되면 알려 드려요';
   if (chosen && line) {
@@ -299,7 +307,7 @@ export function PlacedScreen({ tile, line, record, saveState, labelLine, undoSec
 }) {
   const notice = SAVE_NOTICE[saveState];
   const need = needOf(line);
-  const progress = need > 1 ? `${fmt(line.quantity / need)}미 · 박스 ${line.boxes.indexOf(record.boxNo) + 1 || '?'}/${need}` : `${fmt(line.quantity)}미`;
+  const progress = need > 1 ? `${fish(record.fish ?? line.quantity / need)}미 · 박스 ${line.boxes.indexOf(record.boxNo) + 1 || '?'}/${need}` : `${fish(record.fish ?? line.quantity)}미`;
   const nameFont = fitFontPx(line.customer, 660, 100, 52);
   return (
     <div className="absolute inset-0 z-30 flex flex-col bg-[#16a34a] text-white">
@@ -343,18 +351,20 @@ export function PlacedScreen({ tile, line, record, saveState, labelLine, undoSec
 }
 
 // ───────── 상품 끝 ─────────
-export function DoneScreen({ tile, records, leftovers, scaleConnected, recordActions, onAllRecords, onHome, onBack, onHelp }: {
+export function DoneScreen({ tile, records, leftovers, scaleConnected, cutCount, onShortage, recordActions, onAllRecords, onHome, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   leftovers: WeighRecord[]; // 이 상품에 담았는데 주문에서 빠진 기록
   scaleConnected: boolean;
   recordActions: RecordActions;
   onAllRecords: () => void;
+  cutCount: number; // 물량이 모자라 못 줬거나 덜 준 고객 수
+  onShortage: () => void;
   onHome: () => void;
   onBack: () => void;
   onHelp: () => void;
 }) {
-  const customers = new Set(tile.lines.filter((l) => isLineDone(l, records)).map((l) => l.dailyId)).size;
+  const customers = new Set(tile.lines.filter((l) => l.quantity > 0 && isLineDone(l, records)).map((l) => l.dailyId)).size;
   return (
     <>
       <PadTop title={tile.name} color={productColor(tile.name)} back={{ label: '상품 고르기', onClick: onBack }} scaleConnected={scaleConnected} onHelp={onHelp} />
@@ -364,6 +374,11 @@ export function DoneScreen({ tile, records, leftovers, scaleConnected, recordAct
           <div className="whitespace-nowrap font-black leading-[1.1]" style={{ fontSize: fitFontPx(`${tile.name} 끝!`, 740, 72, 36) }}>{tile.name} 끝!</div>
           <div className="text-[30px] text-slate-500">고객 {customers}곳 모두 담았어요</div>
           <div className="text-[26px] text-slate-600">주문이 더 들어오면 이 상품이 다시 열려요</div>
+          {cutCount > 0 && (
+            <button type="button" onClick={onShortage} className="flex h-[72px] items-center justify-center rounded-2xl border-[3px] border-[#f59e0b] bg-[#fffbeb] px-10 pb-[.12em] text-[28px] font-bold leading-none text-[#92400e]">
+              못 준 고객 {cutCount}곳 보기
+            </button>
+          )}
           <button type="button" onClick={onHome} className="mt-2 flex h-[104px] w-[560px] items-center justify-center rounded-3xl bg-[#003057] pb-[.12em] text-[44px] font-black leading-none text-white">
             다음 상품 고르기
           </button>

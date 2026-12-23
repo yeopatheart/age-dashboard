@@ -2,38 +2,49 @@
 
 import { useState } from 'react';
 import { fitFontPx } from '@/lib/weighing/fit-text';
-import { MAX_PIECES } from '@/lib/weighing/store';
+import { fmt } from './pad-ui';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'] as const;
 type Key = (typeof KEYS)[number];
 const KEY_LABEL: Partial<Record<Key, string>> = { clear: '모두 지움', back: '←' };
-const MAX_DIGITS = String(MAX_PIECES).length; // 3자리(999마리)까지
 
-// 바구니째 잰 마리 수를 적는 숫자 패드. 열릴 때마다 비어 있는 채로 시작한다(고칠 때는 지금 값을 보여 준다).
-export function CountPad({ productName, initial, onConfirm, onClose }: { productName: string; initial: number | null; onConfirm: (count: number) => void; onClose: () => void }) {
-  const [value, setValue] = useState(initial ? String(initial) : '');
+interface Props {
+  title: string;
+  hint: string;
+  unit: string; // 숫자 뒤에 붙는 글자("마리" · "g")
+  initial: number | null;
+  maxDigits: number;
+  allowZero?: boolean;
+  onConfirm: (value: number) => void;
+  onClose: () => void;
+}
+
+// 숫자 하나를 적는 패드(바구니의 마리 수, 남은 물량). 비어 있는 채로 시작하고, 고칠 때는 지금 값을 보여 준다.
+export function NumberPad({ title, hint, unit, initial, maxDigits, allowZero = false, onConfirm, onClose }: Props) {
+  const [value, setValue] = useState(initial === null ? '' : String(initial));
   const count = value === '' ? 0 : Number(value);
-  const ok = count >= 1;
+  const ok = value !== '' && (allowZero || count >= 1);
   const press = (key: Key) =>
     setValue((v) => {
       if (key === 'clear') return '';
       if (key === 'back') return v.slice(0, -1);
-      if (v === '' && key === '0') return '';
-      return v.length >= MAX_DIGITS ? v : v + key;
+      if (v === '' && key === '0' && !allowZero) return '';
+      if (v === '0') return key;
+      return v.length >= maxDigits ? v : v + key;
     });
-  const shown = value === '' ? '0' : String(count);
-  const font = fitFontPx(`${shown}마리`, 400, 104, 60);
+  const shown = value === '' ? '0' : fmt(count);
+  const font = fitFontPx(`${shown}${unit}`, 400, 104, 60);
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55">
       <div className="flex w-[1040px] gap-8 rounded-[28px] bg-white p-8">
         <div className="flex w-[420px] flex-none flex-col gap-4">
-          <div className="text-[38px] font-black leading-tight text-[#003057]">마리 수를 적어 주세요</div>
-          <div className="text-[24px] leading-snug text-slate-600">{productName} · 이 바구니에 담은 생선이 몇 마리인지 세어서 적어요.</div>
+          <div className="text-[38px] font-black leading-tight text-[#003057]">{title}</div>
+          <div className="text-[24px] leading-snug text-slate-600">{hint}</div>
           <div className="flex h-[150px] items-center justify-end rounded-3xl border-[3px] border-[#003057] bg-[#f5f7fa] px-6">
             <span className={`whitespace-nowrap font-black leading-none tabular-nums ${ok ? 'text-[#1a1a2e]' : 'text-slate-400'}`} style={{ fontSize: font }}>
               {shown}
-              <small className="ml-2 font-bold text-slate-700" style={{ fontSize: font * 0.36 }}>마리</small>
+              <small className="ml-2 font-bold text-slate-700" style={{ fontSize: font * 0.36 }}>{unit}</small>
             </span>
           </div>
           <div className="mt-auto flex flex-col gap-3">

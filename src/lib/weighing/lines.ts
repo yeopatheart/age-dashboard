@@ -25,7 +25,8 @@ export interface WeighLine {
   customer: string; // 화면에 보이는 고객 이름
   product: string;
   unit: WeighUnit;
-  quantity: number; // 미 단위면 마리 수, kg 단위면 kg
+  quantity: number; // 미 단위면 마리 수, kg 단위면 kg. 물량이 모자라 줄였으면 줄인 양
+  ordered?: number; // 물량이 모자라 줄인 줄의 원래 주문 양
   boxes: number[]; // 이 줄이 들어가는 박스 번호(작은 순). 한 번 올릴 때마다 한 박스씩 채운다. 모르면 빈 배열(재는 횟수는 1번으로 본다)
   size: SizeRange | null; // 마리당 요구 크기. 없으면 제한 없음
 }
@@ -34,6 +35,7 @@ export interface WeighLine {
 export interface WeighDay {
   lines: WeighLine[];
   undecided: Record<string, number>; // 수량 미정인 상품 → 고객 수(주문 목록의 "미정"). 수량이 정해지면 lines로 옮겨 온다
+  others: { product: string; unit: string; quantity: number }[]; // 저울에 올리지 않는 단위(팩·개)의 주문 합계. 오늘 마감에서 확인만 한다
   dailyIds: string[];
   itemIds: string[];
 }

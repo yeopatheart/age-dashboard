@@ -27,7 +27,7 @@ export async function loadWeighLines(supabase: Client, orderDate: string): Promi
     .order('id');
   if (dailyError) throw new Error(`계량 고객 조회 실패: ${dailyError.message}`);
   const dailyRows = dailies ?? [];
-  if (dailyRows.length === 0) return { lines: [], undecided: {}, dailyIds: [], itemIds: [] };
+  if (dailyRows.length === 0) return { lines: [], undecided: {}, others: [], dailyIds: [], itemIds: [] };
   const dailyIds = dailyRows.map((d) => d.id);
   const businessIds = [...new Set(dailyRows.map((d) => d.business_id))];
 
@@ -143,12 +143,18 @@ export async function loadWeighLines(supabase: Client, orderDate: string): Promi
   const nameOfBusiness = new Map(businesses.map((b) => [b.id, b.name]));
 
   const lines: WeighLine[] = [];
+  const others = new Map<string, WeighDay['others'][number]>();
   for (const daily of dailyRows) {
     const ordinals = boxOrdinalsByItem(contentsByDaily.get(daily.id) ?? []);
     const customer = nameWithRound(daily.display_name ?? nameOfBusiness.get(daily.business_id) ?? '', daily.round, split.has(daily.business_id));
     for (const { row, quantity } of liveByDaily.get(daily.id) ?? []) {
       const unit = weighUnitOf(row.unit);
-      if (!unit) continue;
+      if (!unit) {
+        const product = row.product_name_raw.trim();
+        const key = `${product}|${row.unit}`;
+        others.set(key, { product, unit: row.unit, quantity: (others.get(key)?.quantity ?? 0) + quantity });
+        continue;
+      }
       const spec = row.size_spec ?? (settings && row.size_request ? parseSizeSpec(row.size_request, settings) : null);
       lines.push({
         itemId: row.id,
@@ -165,6 +171,7 @@ export async function loadWeighLines(supabase: Client, orderDate: string): Promi
   return {
     lines,
     undecided: Object.fromEntries([...undecidedCustomers].map(([name, customers]) => [name, customers.size])),
+    others: [...others.values()].sort((a, b) => a.product.localeCompare(b.product, 'ko')),
     dailyIds,
     itemIds: items.map((i) => i.id),
   };
