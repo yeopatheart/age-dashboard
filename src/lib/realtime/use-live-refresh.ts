@@ -44,12 +44,15 @@ const REFRESH_STUCK_MS = 20_000;
 // 탭이 뒤로 가거나 PC가 절전하면 브라우저가 페이지(타이머·실시간 연결)를 멈춘다. 그래서 다시 보이거나 깨어나거나 인터넷이 돌아오면
 // 즉시 새로 받아 멈춰 있던 동안의 변경을 따라잡고(그 변경은 소리로도 알려진다), 죽은 실시간 연결은 새로 연다. 2026-11-07 현장에서 "갱신이 멈췄다"고 한 증상이다.
 // onItemChange: order_items 변경 신호가 올 때마다 화면 갱신을 기다리지 않고 바로 부른다(변경 소리를 빨리 내기 위해). 신호에 담긴 행을 그대로 넘긴다.
-export function useLiveRefresh(enabled: boolean, onItemChange?: (change: ItemChange) => void, scope?: LiveScope): LiveInfo {
+// reload를 주면 화면 새로고침(router.refresh) 대신 그것을 부른다. 오류는 reload가 스스로 처리한다(계량 화면: 새로고침이 실패하면 페이지가 통째로 다시 열려 저장 전 기록을 잃는다).
+export function useLiveRefresh(enabled: boolean, onItemChange?: (change: ItemChange) => void, scope?: LiveScope, reload?: () => Promise<void>): LiveInfo {
   const itemChangeRef = useRef(onItemChange);
   const scopeRef = useRef(scope);
+  const reloadRef = useRef(reload);
   useEffect(() => {
     itemChangeRef.current = onItemChange;
     scopeRef.current = scope;
+    reloadRef.current = reload;
   });
   const router = useRouter();
   // 화면 새로고침은 한 번에 하나만 보낸다. 앞의 새로고침이 끝나기 전에 또 보내면 요청이 겹쳐서(앞 것이 취소되거나 응답 순서가 뒤바뀌어) 칩이 옛 상태로 깜빡이고
@@ -99,8 +102,9 @@ export function useLiveRefresh(enabled: boolean, onItemChange?: (change: ItemCha
       }
       lastRefresh = Date.now();
       refreshStartedAt.current = lastRefresh;
-      startRefresh(() => {
-        router.refresh();
+      startRefresh(async () => {
+        if (reloadRef.current) await reloadRef.current();
+        else router.refresh();
       });
       setLastRefreshAt(lastRefresh);
     };

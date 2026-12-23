@@ -6,8 +6,9 @@ import { fakeGramWeightG, fakeWeightG } from '@/lib/weighing/fake-weight';
 import { useFakeScale } from '@/lib/weighing/fake-scale';
 import { ZERO_CHECK_G } from '@/lib/weighing/scale-reading';
 import { useLiveRefresh } from '@/lib/realtime/use-live-refresh';
-import { groupTiles, orderTiles, type ProductTile, type WeighDay, type WeighLine, type WeighMethod } from '@/lib/weighing/lines';
+import { groupTiles, orderTiles, type ProductTile, type WeighLine, type WeighMethod } from '@/lib/weighing/lines';
 import { diffLines, leftoversOf, reconcileRecords } from '@/lib/weighing/live';
+import type { PadDay } from '@/lib/weighing/load-day';
 import { boxNoOf, dropRecord, fitOf, gGoalG, gStatusOf, gTotalG, isLineDone, isTileDone, moveRecord, openLines, rankLines, swapRecords, type WeighRecord } from '@/lib/weighing/session';
 import type { WeighLabelSettings } from '@/lib/weighing/label-settings';
 import { labelStateOf, type LabelJob } from '@/lib/weighing/print-queue';
@@ -32,6 +33,7 @@ const MODE_LABEL = { live: null, past: '연습 · 지난 날짜', missing: 'DB �
 
 // 이 화면에서 손댄 기록은 이 시간 동안 서버 값으로 덮지 않는다(새로 받는 데 걸리는 시간보다 넉넉하게).
 const TOUCH_HOLD_MS = 15_000;
+const NO_JOBS: LabelJob[] = [];
 
 type SaveMap = Record<string, 'saving' | 'saved' | 'failed'>;
 
@@ -43,11 +45,9 @@ function markIfBoth(id: string, printed: Set<string>, saved: Set<string>) {
 
 // 계량대 패드 본체. 오늘 주문에서 저울로 재거나 직접 입력한 무게는 담는 순간 서버에 저장하고(되돌리기도 서버에 반영), 가짜 저울 무게와 지난 날짜는 이 화면 안에서만 들고 있다.
 // 저장은 뒤에서 순서대로 보낸다: 화면은 기다리지 않고, 실패한 건은 "저장 안 됨" 띠에 남겨 다시 저장할 수 있다.
-export function WeighingClient({ day, initialRecords, initialMethods, unprinted, labelSettings, mode, orderDate, exitHref, settingsHref }: {
-  day: WeighDay;
-  initialRecords: WeighRecord[]; // 서버에 저장된 기록. 주문이 바뀔 때마다 새로 받는다
+export function WeighingClient({ initialDay, initialMethods, labelSettings, mode, orderDate, exitHref, settingsHref }: {
+  initialDay: PadDay; // 화면을 열 때 받은 주문과 기록. 그 뒤로는 바뀔 때마다 따로 받는다
   initialMethods: Record<string, WeighMethod>; // 상품마다 정해 둔 g 주문 계량 방식
-  unprinted: LabelJob[]; // 저장은 됐는데 라벨이 안 나간 오늘 기록
   labelSettings: WeighLabelSettings;
   mode: 'live' | 'past' | 'missing';
   orderDate: string; // 보고 있는 주문 날짜(YYYY-MM-DD)
@@ -56,7 +56,11 @@ export function WeighingClient({ day, initialRecords, initialMethods, unprinted,
 }) {
   const router = useRouter();
   const live = mode === 'live';
+  const [padDay, setPadDay] = useState(initialDay); // 서버에서 가장 최근에 받은 주문과 기록
+  const [offline, setOffline] = useState(false); // 마지막으로 다시 받기가 실패했다
+  const { day, records: serverRecords } = padDay;
   const { lines, undecided } = day;
+  const unprinted = live ? padDay.unprinted : NO_JOBS;
   const real = useSerialScale();
   const fake = useFakeScale();
   const realOn = real.status === 'ready';
@@ -64,8 +68,8 @@ export function WeighingClient({ day, initialRecords, initialMethods, unprinted,
   const scale = fakeOn ? fake : { connected: realOn, weightG: real.weightG, stable: real.stable };
   const [asked, setScreen] = useState<Screen>({ name: 'pick' });
   const [page, setPage] = useState(0);
-  const [records, setRecords] = useState<WeighRecord[]>(initialRecords);
-  const [saveMap, setSaveMap] = useState<SaveMap>(() => Object.fromEntries(initialRecords.map((r) => [r.id, 'saved' as const])));
+  const [records, setRecords] = useState<WeighRecord[]>(initialDay.records);
+  const [saveMap, setSaveMap] = useState<SaveMap>(() => Object.fromEntries(initialDay.records.map((r) => [r.id, 'saved' as const])));
   const [pickId, setPickId] = useState<string | null>(null); // 추천 대신 직접 고른 고객
   const [manualG, setManualG] = useState<number | null>(null); // 저울 대신 손으로 넣은 무게
   const [padOpen, setPadOpen] = useState(false); // 무게 입력 숫자 패드
@@ -95,7 +99,7 @@ export function WeighingClient({ day, initialRecords, initialMethods, unprinted,
   const gLabelIds = useRef(new Set<string>()); // g 주문(한 마리씩)이 줄 세운 라벨: 담은 뒤에도 나왔다고 알린다
   const pendingLabel = useRef<LabelJob | null>(null); // 무게를 확정하면서 이미 줄 세운 라벨(아직 담기 전). 담으면 그 기록의 라벨이 된다
   const printedIds = useRef(new Set<string>()); // 프린터로 나간 라벨
-  const savedIds = useRef(new Set(initialRecords.map((r) => r.id))); // 서버에 저장된 기록(처음 불러온 기록은 이미 저장돼 있다)
+  const savedIds = useRef(new Set(initialDay.records.map((r) => r.id))); // 서버에 저장된 기록(처음 불러온 기록은 이미 저장돼 있다)
   const peelUntil = useRef(0); // "라벨을 떼 주세요" 안내를 보여 주는 동안 다른 안내가 덮어쓰지 않게 한다(ms)
   const [skipRecovery, setSkipRecovery] = useState(false); // "안 뽑힌 라벨" 안내를 이번에는 그만둔다
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -120,7 +124,22 @@ export function WeighingClient({ day, initialRecords, initialMethods, unprinted,
   }, [printer, unprinted]);
   // 주문 목록이 바뀌면 이 화면도 서버에서 다시 받는다(주문 목록과 같은 실시간 연동). 지난 날짜는 연습이라 따라가지 않는다.
   const scope = useMemo(() => ({ orderDate, dailyIds: new Set(day.dailyIds), itemIds: new Set(day.itemIds) }), [orderDate, day]);
-  const { status: liveStatus } = useLiveRefresh(live, undefined, scope);
+  const reload = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/weighing/day?date=${orderDate}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+      if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(String(response.status)); // 로그인이 풀리면 로그인 화면(HTML)이 온다
+      setPadDay((await response.json()) as PadDay);
+      setOffline(false);
+    } catch {
+      setOffline(true); // 화면은 그대로 두고 알린다. 다음 신호나 15초 뒤에 다시 받는다
+    }
+  }, [orderDate]);
+  const { status: liveStatus } = useLiveRefresh(live, undefined, scope, reload);
+  useEffect(() => {
+    if (!live || !offline) return;
+    const timer = setInterval(() => void reload(), 15_000);
+    return () => clearInterval(timer);
+  }, [live, offline, reload]);
   // 무게만 정해지고 담지 않은 채 나가면 그 라벨은 뽑지 않는다.
   useEffect(
     () => () => {
@@ -448,7 +467,7 @@ export function WeighingClient({ day, initialRecords, initialMethods, unprinted,
       setNames((map) => new Map([...map, ...lines.map((l) => [l.itemId, l.customer] as const)]));
       const now = new Date().getTime();
       const keep = new Set(records.filter((r) => saveMap[r.id] !== 'saved' || now - (touched.current.get(r.id) ?? 0) < TOUCH_HOLD_MS).map((r) => r.id));
-      const next = reconcileRecords(records, initialRecords, keep, undone.current);
+      const next = reconcileRecords(records, serverRecords, keep, undone.current);
       setRecords(next);
       const added = next.filter((r) => !records.includes(r) && !(r.id in saveMap));
       added.forEach((r) => savedIds.current.add(r.id));
@@ -475,7 +494,7 @@ export function WeighingClient({ day, initialRecords, initialMethods, unprinted,
   useEffect(() => {
     const timer = setTimeout(() => applyServer.current(), 0);
     return () => clearTimeout(timer);
-  }, [lines, initialRecords]);
+  }, [lines, serverRecords]);
 
   useEffect(() => {
     serialScale.setHandlers({ onSettle: settled, onLift: lifted });
@@ -512,7 +531,7 @@ export function WeighingClient({ day, initialRecords, initialMethods, unprinted,
     setRecords(next);
     touch(...next.filter((r) => !records.includes(r)).map((r) => r.id));
     undone.current.add(record.id);
-    const printedBefore = initialRecords.some((r) => r.id === record.id) && record.pieces === null && !unprinted.some((j) => j.id === record.id); // 화면을 열기 전에 나간 라벨
+    const printedBefore = serverRecords.some((r) => r.id === record.id) && record.pieces === null && !unprinted.some((j) => j.id === record.id); // 화면을 열기 전에 나간 라벨
     if (printer.cancel(record.id) || printedBefore) showToast('붙인 라벨은 떼 주세요', 6000);
     if (live && record.id in saveMap) {
       setSaveMap((map) => Object.fromEntries(Object.entries(map).filter(([id]) => id !== record.id)));
@@ -782,7 +801,7 @@ export function WeighingClient({ day, initialRecords, initialMethods, unprinted,
         )}
         <div className="absolute bottom-6 left-6 z-50 flex max-w-[800px] flex-col items-start gap-3">
           {toast && <div className="rounded-2xl bg-slate-900/90 px-6 py-4 text-[26px] font-bold text-white">{toast}</div>}
-          {live && liveStatus === 'down' && <div className="rounded-2xl bg-[#92400e] px-6 py-4 text-[24px] font-bold text-white">주문 목록과 연결이 끊겼어요 · 15초마다 다시 확인해요</div>}
+          {live && (offline || liveStatus === 'down') && <div className="rounded-2xl bg-[#92400e] px-6 py-4 text-[24px] font-bold text-white">주문 목록과 연결이 끊겼어요 · 저절로 다시 확인해요</div>}
           {changes.length > 0 && (
             <Notice tone="amber" button="확인했어요" onClick={() => setChanges((list) => list.slice(1))}>
               {changes[0].text}
