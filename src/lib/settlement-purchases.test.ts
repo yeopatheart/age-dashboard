@@ -10,6 +10,7 @@ const sale = (orderDate: string, product: string, price: number | null): SalesRo
   customer: '엔야',
   terminal: '남부',
   secondaryWeightKg: null,
+  weighed: null,
   product,
   quantity: 1,
   unit: 'kg',

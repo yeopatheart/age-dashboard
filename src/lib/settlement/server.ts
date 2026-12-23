@@ -8,6 +8,7 @@ import { stageOfCard, type LabelRow } from '@/lib/overview';
 import { businessIdsInBothRounds, roundLabel } from '@/lib/orders';
 import { buildSalesRows, type SalesRow, type SalesSourceCard, type SalesSourceItem, type StoredSale } from './sales';
 import { paymentKey, type PurchaseEntry } from './purchases';
+import { sumWeighings, type WeighingSource } from './weighed';
 import { missingTable } from '@/lib/supabase/missing-table';
 import { buildShippingRows, ratesFor, type ShippingCard, type ShippingRow, type StoredShipping, type ShippingMethod } from './shipping';
 
@@ -55,6 +56,15 @@ async function loadCardSettings(supabase: Client, cardIds: string[]): Promise<Ma
   }
 }
 
+// 계량 화면에서 담은 무게(되돌린 기록은 뺀다). weighings는 새 표라 타입 파일에 없어 기존 선례처럼 SupabaseClient로 바꿔 읽는다.
+async function loadWeighings(supabase: Client, from: string, to: string): Promise<WeighingSource[]> {
+  const db = supabase as unknown as SupabaseClient;
+  return fetchAll<WeighingSource>(
+    (a, b) => db.from('weighings').select('order_item_id, grams, fish_count').gte('order_date', from).lte('order_date', to).is('voided_at', null).order('id').range(a, b),
+    '계량 기록 조회 실패: ',
+  );
+}
+
 export async function loadSalesAndCards(supabase: Client, from: string, to: string): Promise<{ rows: SalesRow[]; doneCards: DoneCard[]; cardSettingsAvailable: boolean }> {
   const [dailies, businesses, terminalsResult, sellerDefaults] = await Promise.all([
     fetchAll(
@@ -77,7 +87,7 @@ export async function loadSalesAndCards(supabase: Client, from: string, to: stri
   if (dailies.length === 0) return { rows: [], doneCards: [], cardSettingsAvailable: true };
   const ids = dailies.map((d) => d.id);
 
-  const [itemRows, labelRows, recordRows, cardSettings] = await Promise.all([
+  const [itemRows, labelRows, recordRows, cardSettings, weighings] = await Promise.all([
     mapChunks(ids, CHUNK, (chunk) =>
       fetchAll(
         (a, b) =>
@@ -93,6 +103,7 @@ export async function loadSalesAndCards(supabase: Client, from: string, to: stri
     mapChunks(ids, CHUNK, (chunk) => fetchAll((a, b) => supabase.from('box_labels').select('id, daily_business_id, seq, loaded_at').in('daily_business_id', chunk).order('id').range(a, b), '라벨 조회 실패: ')),
     mapChunks(ids, CHUNK, (chunk) => fetchAll((a, b) => supabase.from('packing_records').select('id, daily_business_id').in('daily_business_id', chunk).order('id').range(a, b), '박스 기록 조회 실패: ')),
     loadCardSettings(supabase, ids),
+    loadWeighings(supabase, from, to),
   ]);
   const boxRows = await mapChunks(
     recordRows.map((r) => r.id),
@@ -168,7 +179,7 @@ export async function loadSalesAndCards(supabase: Client, from: string, to: stri
       ? [{ id: d.id, orderDate: d.order_date, name: cards[i].name, businessId: d.business_id, terminalId: d.terminal_id, terminal: cards[i].terminal, boxes: submittedBoxes.get(d.id) ?? (parcelOf(d.terminal_id) ? 1 : 0), sellerId: cards[i].settings?.sellerId ?? cards[i].defaultSellerId, paid: cards[i].settings ? cards[i].settings.paid : null }]
       : [],
   );
-  return { rows: buildSalesRows(cards, items, stored), doneCards, cardSettingsAvailable: cardSettings !== null };
+  return { rows: buildSalesRows(cards, items, stored, sumWeighings(weighings)), doneCards, cardSettingsAvailable: cardSettings !== null };
 }
 
 // 정산 배송비 줄: 출고 완료 카드마다 저장한 값 + 설정(터미널 박스당 금액·퀵 가능, 고객사 퀵 이용)으로 자동 산정한 줄.

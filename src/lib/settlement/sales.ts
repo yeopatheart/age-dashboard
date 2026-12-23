@@ -4,6 +4,7 @@ import { isUndecidedQuantity, type ChangeStatus } from '@/lib/orders';
 import type { Stage } from '@/lib/overview';
 import { resolveSalesEdit } from './sales-edit';
 import { resolveLine, type LineOwn } from './pricing';
+import { weighedOf, type Weighed, type WeighedSum } from './weighed';
 
 export interface SalesSourceCard {
   id: string;
@@ -48,10 +49,11 @@ export interface SalesRow extends LineOwn {
   orderDate: string;
   customer: string;
   product: string; // 정산에서 고쳤으면 고친 값, 아니면 주문 목록 값
-  quantity: number; // 출고 수량 = 주문 수량 − 미출고 수량(고쳤으면 고친 값)
+  quantity: number; // 정산에서 고친 값 ?? 다 잰 무게(kg) ?? 출고 수량(주문 수량 − 미출고 수량)
   unit: string;
   original: { product: string; quantity: number; unit: string }; // 주문 목록 원본("원래대로"와 안내에 쓴다)
   edited: boolean; // 품목·수량·단위 중 하나라도 정산에서 고쳤는지
+  weighed: Weighed | null; // 계량 화면에서 잰 무게(안 쟀으면 null)
   terminal: string; // 그날 카드의 터미널
   secondaryWeightKg: number | null; // 부가중량(kg). 정산에서 수량을 고쳐도 원래 주문의 값 그대로다
   sellerId: string | null; // 고객 카드의 사업자구분(없으면 고객사 기본값). 같은 카드의 줄은 모두 같다
@@ -64,7 +66,7 @@ export interface SalesRow extends LineOwn {
 
 // 판매내역에 올라가는 줄: 출고 완료된 카드의 줄 중 취소·수량 미정·출고 수량 0인 줄을 뺀 것.
 // 정렬은 출고일 → 카드 순서 → 상품 순서(주문 목록에서 보이는 순서와 같다).
-export function buildSalesRows(cards: SalesSourceCard[], items: SalesSourceItem[], stored: StoredSale[]): SalesRow[] {
+export function buildSalesRows(cards: SalesSourceCard[], items: SalesSourceItem[], stored: StoredSale[], weighings: ReadonlyMap<string, WeighedSum> = new Map()): SalesRow[] {
   const cardById = new Map(cards.filter((c) => c.stage === 'done').map((c) => [c.id, c]));
   const storedByItem = new Map(stored.map((s) => [s.orderItemId, s]));
   const rows: { row: SalesRow; sortOrder: number; sequence: number }[] = [];
@@ -76,7 +78,8 @@ export function buildSalesRows(cards: SalesSourceCard[], items: SalesSourceItem[
     if (quantity <= 0) continue;
     const s = storedByItem.get(item.id);
     const original = { product: item.productName, quantity, unit: item.unit };
-    const resolved = resolveSalesEdit(original, s);
+    const weighed = weighedOf({ quantity, unit: item.unit, secondaryWeightKg: item.secondaryWeightKg }, weighings.get(item.id));
+    const resolved = resolveSalesEdit(original, s, weighed?.use === 'used' ? weighed.kg : null);
     const own: LineOwn = { unitPriceOwn: s?.unitPrice ?? null, priceOwn: s?.price ?? null };
     rows.push({
       sortOrder: card.sortOrder,
@@ -92,6 +95,7 @@ export function buildSalesRows(cards: SalesSourceCard[], items: SalesSourceItem[
         ...own,
         ...resolveLine(own, resolved.quantity),
         original,
+        weighed,
         sellerId: (card.settings ? card.settings.sellerId : (s?.sellerId ?? null)) ?? card.defaultSellerId,
         paid: card.settings ? card.settings.paid : (s?.paid ?? false),
         memo: s?.memo ?? '',

@@ -15,7 +15,7 @@ const SUP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 const sale = (over: Partial<SalesRow> = {}): SalesRow => ({
   itemId: 'item-1', cardId: CARD, orderDate: DATE, customer: '가고객', product: '광어', quantity: 3, unit: 'kg',
-  original: { product: '광어', quantity: 3, unit: 'kg' }, edited: false, terminal: '동서울', secondaryWeightKg: null, sellerId: SELLER_A,
+  original: { product: '광어', quantity: 3, unit: 'kg' }, edited: false, terminal: '동서울', secondaryWeightKg: null, weighed: null, sellerId: SELLER_A,
   price: null, unitPrice: null,
   unitPriceOwn: null, priceOwn: null, paid: false, memo: '', ...over,
 });
@@ -63,6 +63,15 @@ test('상품 줄: 값이 그대로이면 변경이 없고, 고친 칸만 변경�
   assert.deepEqual(plan.errors, []);
   assert.equal(plan.sales.length, 1);
   assert.deepEqual(plan.sales[0].fields, { quantity: 4, unitPrice: 28000 });
+});
+
+test('상품 줄: 잰 무게가 수량인 줄은 그대로 두면 변경이 없고, 고치면 수량과 단위를 함께 저장한다', () => {
+  const weighed = ctx({ sales: [sale({ quantity: 2.26, unit: 'kg', original: { product: '광어', quantity: 9, unit: '미' }, weighed: { kg: 2.26, use: 'used', fish: 9 } })] });
+  assert.equal(planChangeCount(planImport(weighed, mainBook(lineRow(3, { [COL.quantity]: 2.26, [COL.unit]: 'kg' })))), 0);
+  const priced = planImport(weighed, mainBook(lineRow(3, { [COL.quantity]: 2.26, [COL.unit]: 'kg', [COL.unitPrice]: 28000 })));
+  assert.deepEqual(priced.sales.map((c) => c.fields), [{ unitPrice: 28000 }]);
+  const byFish = planImport(weighed, mainBook(lineRow(3, { [COL.quantity]: 9, [COL.unit]: '미' })));
+  assert.deepEqual(byFish.sales.map((c) => c.fields), [{ quantity: 9, unit: '미' }]);
 });
 
 test('상품 줄: 금액을 직접 고치면 그 값이 저장되고, 잘못된 값은 오류다', () => {

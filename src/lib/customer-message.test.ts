@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCustomerMessage, formatMessageDate, groupSettledCustomers, messageQuantity, type MessageRow } from './customer-message.ts';
 
-const row = (customer: string, product: string, quantity: number, unit: string, price: number | null, secondaryWeightKg: number | null = null): MessageRow => ({ customer, product, quantity, unit, secondaryWeightKg, price });
+const row = (customer: string, product: string, quantity: number, unit: string, price: number | null, secondaryWeightKg: number | null = null): MessageRow => ({ customer, product, quantity, unit, secondaryWeightKg, weighedOrder: null, price });
 
 test('formatMessageDate: 앞의 0을 쓰지 않는다', () => {
   assert.equal(formatMessageDate('2026-11-09'), '11/9');
@@ -46,11 +46,15 @@ test('buildCustomerMessage: 예시 형식 그대로(번호, 상품 수량 : 금�
   );
 });
 
+test('messageQuantity: 잰 무게로 청구하는 줄은 주문한 마리 수와 무게를 함께 쓴다', () => {
+  assert.equal(messageQuantity({ quantity: 2.26, unit: 'kg', secondaryWeightKg: null, weighedOrder: '9미' }), '9미 (2.26kg)');
+});
+
 test('messageQuantity: 부가중량이 있으면 수량 뒤에 키로로 이어 붙인다(3미 + 1.3kg → 3미1.3키로)', () => {
-  assert.equal(messageQuantity({ quantity: 3, unit: '미', secondaryWeightKg: 1.3 }), '3미1.3키로');
-  assert.equal(messageQuantity({ quantity: 3, unit: '미', secondaryWeightKg: 1 }), '3미1키로');
-  assert.equal(messageQuantity({ quantity: 5.4, unit: '키로', secondaryWeightKg: null }), '5.4키로');
-  assert.equal(messageQuantity({ quantity: 1, unit: '박스', secondaryWeightKg: 0 }), '1박스');
+  assert.equal(messageQuantity({ quantity: 3, unit: '미', secondaryWeightKg: 1.3, weighedOrder: null }), '3미1.3키로');
+  assert.equal(messageQuantity({ quantity: 3, unit: '미', secondaryWeightKg: 1, weighedOrder: null }), '3미1키로');
+  assert.equal(messageQuantity({ quantity: 5.4, unit: '키로', secondaryWeightKg: null, weighedOrder: null }), '5.4키로');
+  assert.equal(messageQuantity({ quantity: 1, unit: '박스', secondaryWeightKg: 0, weighedOrder: null }), '1박스');
 });
 
 test('buildCustomerMessage: 사용자가 준 예시와 같은 형식(부가중량 포함)', () => {

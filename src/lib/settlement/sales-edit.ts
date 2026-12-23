@@ -12,11 +12,12 @@ export interface SalesOverride {
   unitOverride: string | null;
 }
 
-export function resolveSalesEdit(original: SalesOriginal, o: SalesOverride | undefined): SalesOriginal & { edited: boolean } {
+// weighedKg: 계량 화면에서 다 잰 줄의 무게(kg). 사람이 수량·단위를 고친 적이 없을 때만 주문 수량 대신 쓴다.
+export function resolveSalesEdit(original: SalesOriginal, o: SalesOverride | undefined, weighedKg: number | null = null): SalesOriginal & { edited: boolean } {
+  const untouched = o?.quantityOverride == null && o?.unitOverride == null;
   return {
     product: o?.productOverride ?? original.product,
-    quantity: o?.quantityOverride ?? original.quantity,
-    unit: o?.unitOverride ?? original.unit,
+    ...(untouched && weighedKg !== null ? { quantity: weighedKg, unit: 'kg' } : { quantity: o?.quantityOverride ?? original.quantity, unit: o?.unitOverride ?? original.unit }),
     edited: o?.productOverride != null || o?.quantityOverride != null || o?.unitOverride != null,
   };
 }

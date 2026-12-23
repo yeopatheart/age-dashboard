@@ -6,7 +6,7 @@ import type { ShippingRow } from './settlement/shipping.ts';
 
 const line = (over: Partial<SalesRow> = {}): SalesRow => ({
   itemId: 'i1', cardId: 'c1', orderDate: '2026-11-14', customer: '가고객', product: '활전갱이', quantity: 4, unit: '미',
-  original: { product: '활전갱이', quantity: 4, unit: '미' }, edited: false, terminal: '동서울', secondaryWeightKg: null,
+  original: { product: '활전갱이', quantity: 4, unit: '미' }, edited: false, terminal: '동서울', secondaryWeightKg: null, weighed: null,
   sellerId: 's1', price: null, unitPrice: null, unitPriceOwn: null, priceOwn: null, paid: false, memo: '', ...over,
 });
 const ship = (over: Partial<ShippingRow> = {}): ShippingRow => ({
@@ -141,4 +141,26 @@ test('editShipping: 단가를 적으면 금액 = 박스 수 × 단가로 저장�
 test('editShipping: 금액이 없는 퀵 줄에는 메모만 저장할 수 없다(0원으로 뺀 줄이 되지 않게)', () => {
   const empty = ship({ key: 'c1|quick', method: 'quick', rate: null, amount: null });
   assert.ok('error' in (editShipping(empty, 'memo', '거리 멀다') ?? {}));
+});
+
+// 활전갱이 4미를 모두 재서 1.13kg이 수량으로 쓰이는 줄
+const weighedLine = (over: Partial<SalesRow> = {}): SalesRow => line({ quantity: 1.13, unit: 'kg', weighed: { kg: 1.13, use: 'used', fish: 4 }, ...over });
+
+test('editLine: 잰 무게를 고치면 수량과 단위를 함께 저장하고, 비우면 잰 무게로 돌아간다', () => {
+  assert.deepEqual(editLine(weighedLine(), 'quantity', '1.1'), { fields: { quantity: 1.1, unit: 'kg' }, view: { quantity: 1.1, unit: 'kg', edited: true } });
+  assert.equal(editLine(weighedLine(), 'quantity', '1.13'), null);
+  assert.equal(editLine(weighedLine(), 'quantity', ''), null);
+  const fixed = weighedLine({ quantity: 1.1, edited: true });
+  assert.deepEqual(editLine(fixed, 'quantity', ''), { fields: { quantity: null, unit: null }, view: { quantity: 1.13, unit: 'kg', edited: false } });
+  // 주문 마리 수와 우연히 같은 무게를 적어도 사람이 적은 값으로 저장한다
+  assert.deepEqual(editLine(weighedLine(), 'quantity', '4'), { fields: { quantity: 4, unit: 'kg' }, view: { quantity: 4, unit: 'kg', edited: true } });
+});
+
+test('editLine: 잰 줄의 단위를 "미"로 고치면 주문한 마리 수로 돌아간다(마리당 가격)', () => {
+  assert.deepEqual(editLine(weighedLine({ unitPriceOwn: 10000, priceOwn: 11300 }), 'unit', '미'), { fields: { quantity: 4, unit: '미', price: 40000 }, view: { quantity: 4, unit: '미', priceOwn: 40000, edited: true } });
+  assert.deepEqual(editLine(weighedLine({ quantity: 4, unit: '미', edited: true }), 'unit', ''), { fields: { quantity: null, unit: null }, view: { quantity: 1.13, unit: 'kg', edited: false } });
+});
+
+test('editLineCells: 잰 줄에 수량·단위를 같이 붙여넣으면 적은 그대로 저장한다', () => {
+  assert.deepEqual(editLineCells(weighedLine(), [['quantity', '3'], ['unit', '미']]), { fields: { quantity: 3, unit: '미' }, view: { quantity: 3, unit: '미', edited: true } });
 });

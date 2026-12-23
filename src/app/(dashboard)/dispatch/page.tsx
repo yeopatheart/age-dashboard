@@ -14,6 +14,7 @@ import { loadAppSettings } from '@/lib/settings-server';
 import { DEFAULT_SCAN_SHARE_TEMPLATE } from '@/lib/scan-share-template';
 import { loadReceipts, type ReceiptRecord } from '@/lib/settlement/receipt-server';
 import type { SalesRow } from '@/lib/settlement/sales';
+import { billedOrder } from '@/lib/settlement/weighed';
 import type { ScanCard } from '../scan/scan-client';
 import { DispatchClient } from './dispatch-client';
 
@@ -57,7 +58,7 @@ export default async function DispatchPage({ searchParams }: { searchParams: Pro
         canCustomers={canCustomers}
         cards={cards}
         shareTemplate={settings?.scanShare ?? DEFAULT_SCAN_SHARE_TEMPLATE}
-        salesRows={sales.rows.map(({ customer, product, quantity, unit, secondaryWeightKg, price }) => ({ customer, product, quantity, unit, secondaryWeightKg, price }))}
+        salesRows={sales.rows.map((r) => ({ customer: r.customer, product: r.product, quantity: r.quantity, unit: r.unit, secondaryWeightKg: r.secondaryWeightKg, weighedOrder: billedOrder(r), price: r.price }))}
         salesMissing={salesMissing}
         receipts={receiptsUnavailable ? [] : receipts.rows}
         sellers={receiptsUnavailable ? [] : sellers.rows}

@@ -6,6 +6,7 @@ import type { CellValue, Worksheet } from 'exceljs';
 import type { SalesRow } from '../settlement/sales.ts'; // 상대 경로+.ts: 단위 테스트(node --test)가 @ 별칭을 못 푼다
 import { amountOf } from '../settlement/pricing.ts';
 import { shippingLabel, shippingUnit, suggestAmount, type ShippingRow } from '../settlement/shipping.ts';
+import { weighedOrderCell } from '../settlement/weighed.ts';
 import { buildGroups } from '../settlement/sheet.ts';
 import { entryAmount, type PurchaseEntry } from '../settlement/purchases.ts';
 import { COL, KEY_ENTRY, KEY_ITEM, KEY_SHIP, KIND_LINE, KIND_SHIPPING, MAIN_HEADERS, MAIN_HEADER_ROW, PAID_TEXT, PCOL, PURCHASE_HEADERS, PURCHASE_HEADER_ROW, SHEET_INFO, SHEET_MAIN, SHEET_PURCHASES, type Cell, type ParsedWorkbook, type RawRow } from '../settlement/excel-import.ts';
@@ -106,7 +107,7 @@ export async function buildSettlementDayWorkbook(input: DayWorkbookInput): Promi
       const r = first + rows.length;
       const auto = (l.unitPrice !== null && l.price === amountOf(l.unitPrice, l.quantity)) || (l.unitPrice === null && l.price === null);
       sum += l.price ?? 0;
-      rows.push([`${KEY_ITEM}${l.itemId}`, g.terminal, g.customer, KIND_LINE, l.product, `${l.original.quantity}${l.original.unit}`, l.quantity, l.unit, l.unitPrice, auto ? formulaCell(cQty, cUnit, r, l.price) : l.price, ...customerCells, l.memo || null]);
+      rows.push([`${KEY_ITEM}${l.itemId}`, g.terminal, g.customer, KIND_LINE, l.product, weighedOrderCell(l), l.quantity, l.unit, l.unitPrice, auto ? formulaCell(cQty, cUnit, r, l.price) : l.price, ...customerCells, l.memo || null]);
     }
     for (const s of g.shipping) {
       const r = first + rows.length;
@@ -125,7 +126,7 @@ export async function buildSettlementDayWorkbook(input: DayWorkbookInput): Promi
     { header: COL.customer, width: 22 },
     { header: COL.kind, width: 8 },
     { header: COL.product, width: 18 },
-    { header: COL.order, width: 10 },
+    { header: COL.order, width: 22 },
     { header: COL.quantity, width: 9, edit: true, numFmt: '#,##0.##' },
     { header: COL.unit, width: 7, edit: true },
     { header: COL.unitPrice, width: 11, edit: true, numFmt: WON },

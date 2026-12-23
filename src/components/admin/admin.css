@@ -169,6 +169,9 @@ select.ak-input { padding-right: 2.25rem; }
   .st-card .st-group .ak-select { height: 1.5rem; padding: 0 1.7rem 0 0.7rem; background-position: right 0.5rem center; }
   .st-card .st-row-btn { height: 1.6rem; }
 }
+.st-line-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; }
+.st-line-name .st-cell { flex: 1 1 7rem; width: auto; min-width: 0; }
+.st-line-note { flex: none; font-size: var(--fs-xs); color: var(--muted-foreground); white-space: nowrap; }
 .st-warn { color: #b45309; }
 .st-add { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; background: var(--muted); border: 1px dashed #cbd5e1; border-radius: var(--radius); padding: 0.6rem 0.75rem; }
 .st-add .st-cell { background: #fff; border-color: var(--border); }
