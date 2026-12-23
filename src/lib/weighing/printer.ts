@@ -122,11 +122,11 @@ export class PrinterController {
     if (!settings) throw new Error('라벨 설정을 읽지 못했어요');
     await loadLabelFont(`${job.product}0123456789,/: g`);
     const canvas = document.createElement('canvas');
-    const { width, height } = drawFishLabel(canvas, settings, { product: job.product, weightG: job.grams, measuredAt: new Date(job.measuredAt) });
+    const { width, height, frameDots } = drawFishLabel(canvas, settings, { product: job.product, weightG: job.grams, measuredAt: new Date(job.measuredAt) });
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('캔버스를 쓸 수 없어요');
     const bitmap = packBitmap(ctx.getImageData(0, 0, width, height).data, width, height, { invert: settings.invert });
-    return buildTsplImageJob(settings, bitmap, { direction: printDirection(settings) });
+    return buildTsplImageJob(settings, bitmap, { direction: printDirection(settings), frameDots });
   }
 
   // 줄 앞에서부터 한 장씩 보낸다. 연결이 안 돼 있으면 아무것도 하지 않고(대기), 연결되면 다시 시작한다.
