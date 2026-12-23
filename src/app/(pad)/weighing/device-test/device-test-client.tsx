@@ -19,6 +19,7 @@ import {
 } from '@/lib/weighing/web-bluetooth';
 import { drawFishLabel, formatMeasuredAt, loadLabelFont } from '@/lib/weighing/label-canvas';
 import { printDirection, type WeighLabelSettings } from '@/lib/weighing/label-settings';
+import { ScaleTest } from './scale-test';
 
 // 프린터 시험 페이지: 블루투스 프린터(XP-D4604B)에 웹에서 직접 출력되는지 확인한다.
 // 결과(기록)를 복사해서 개발자에게 보내면, 어떤 통로·명령으로 출력할지 확정한다.
@@ -205,7 +206,7 @@ export function DeviceTestClient({ label }: { label: WeighLabelSettings }) {
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4 pb-16 text-base text-slate-900">
       <header>
-        <h1 className="text-2xl font-extrabold">프린터 시험</h1>
+        <h1 className="text-2xl font-extrabold">프린터·저울 시험</h1>
         <p className="mt-1 text-slate-600">
           블루투스 라벨 프린터에 이 페이지에서 직접 출력되는지 확인해요. 순서대로 눌러 보고, 맨 아래 &quot;기록 복사&quot;를 눌러 결과를 보내 주세요.
         </p>
@@ -351,6 +352,8 @@ export function DeviceTestClient({ label }: { label: WeighLabelSettings }) {
           </button>
         </div>
       </section>
+
+      <ScaleTest />
     </main>
   );
 }
