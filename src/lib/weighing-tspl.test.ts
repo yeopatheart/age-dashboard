@@ -6,6 +6,7 @@ import {
   buildTsplTextJob,
   chunkBytes,
   encodeRawCommand,
+  inkBlocks,
   labelPixelSize,
   mmToDots,
   packBitmap,
@@ -71,6 +72,53 @@ test('그림 출력 명령: 크기·간격·방향·BITMAP 머리와 PRINT 끝, 
   assert.equal(text(job.slice(0, head.length)), head);
   assert.deepEqual([...job.slice(head.length, head.length + 2)], [0b01111111, 0b10000000]);
   assert.equal(text(job.slice(job.length - tail.length)), tail);
+});
+
+// 명령에 든 그림들을 흰 종이에 다시 찍어, 원래 그림과 같은지 본다.
+function replay(job: Uint8Array, widthBytes: number, height: number, blank: number): Uint8Array {
+  const paper = new Uint8Array(widthBytes * height).fill(blank);
+  let at = text(job).indexOf('CLS\r\n') + 5;
+  for (;;) {
+    const m = /^BITMAP (\d+),(\d+),(\d+),(\d+),0,/.exec(new TextDecoder('latin1').decode(job.slice(at, at + 40)));
+    if (!m) break;
+    const [x, y, w, h] = m.slice(1).map(Number);
+    at += m[0].length;
+    for (let r = 0; r < h; r++) paper.set(job.slice(at + r * w, at + (r + 1) * w), (y + r) * widthBytes + x / 8);
+    at += w * h + 2;
+  }
+  assert.equal(text(job.slice(at)), 'PRINT 1,1\r\n');
+  return paper;
+}
+
+// 글자 세 줄이 있는 800×400 라벨을 흉내 낸 그림(테두리 선택)
+function fakeLabel(frameDots: number, invert: boolean) {
+  const width = 800;
+  const height = 400;
+  const rgba = new Uint8Array(width * height * 4).fill(255);
+  const dot = (x: number, y: number) => rgba.set([0, 0, 0, 255], (y * width + x) * 4);
+  for (const [x0, y0, w, h] of [[24, 40, 290, 70], [24, 160, 150, 100], [200, 190, 90, 95], [24, 330, 270, 36]]) {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if ((x * 7 + y * 3) % 5 < 2) dot(x, y);
+  }
+  for (let d = 2; d < frameDots; d++) {
+    for (let x = 2; x < width - 2; x++) [d, height - 1 - d].forEach((y) => dot(x, y));
+    for (let y = 2; y < height - 2; y++) [d, width - 1 - d].forEach((x) => dot(x, y));
+  }
+  return packBitmap(rgba, width, height, { invert });
+}
+
+test('흰 여백을 빼고 보내도 찍히는 그림은 같고, 보내는 양은 크게 준다', () => {
+  for (const [frame, invert] of [[0, false], [0, true], [6, false], [6, true]] as const) {
+    const bitmap = fakeLabel(frame, invert);
+    const job = buildTsplImageJob(DEFAULT_LABEL_SPEC, bitmap, { frameDots: frame });
+    assert.deepEqual(replay(job, bitmap.widthBytes, bitmap.height, bitmap.blank), bitmap.data);
+    assert.ok(job.length < bitmap.data.length * 0.3, `${job.length}바이트`);
+  }
+});
+
+test('빈 라벨은 그림 없이 나간다', () => {
+  const bitmap = packBitmap(new Uint8Array(16 * 4 * 4), 16, 4);
+  assert.deepEqual(inkBlocks(bitmap), []);
+  assert.match(text(buildTsplImageJob(DEFAULT_LABEL_SPEC, bitmap)), /CLS\r\nPRINT 1,1\r\n$/);
 });
 
 test('방향과 장수 옵션이 명령에 들어간다', () => {

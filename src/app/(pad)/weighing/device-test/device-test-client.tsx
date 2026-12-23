@@ -172,11 +172,11 @@ export function DeviceTestClient({ label }: { label: WeighLabelSettings }) {
   const printImage = async () => {
     await loadLabelFont(SAMPLE_TEXT);
     const canvas = document.createElement('canvas');
-    const { width, height } = drawFishLabel(canvas, { ...label, ...spec }, { ...SAMPLE, measuredAt: new Date() });
+    const { width, height, frameDots } = drawFishLabel(canvas, { ...label, ...spec }, { ...SAMPLE, measuredAt: new Date() });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const bitmap = packBitmap(ctx.getImageData(0, 0, width, height).data, width, height, { invert });
-    await send(`그림 시험 라벨(${width}×${height}점${invert ? ', 반전' : ''})`, buildTsplImageJob(spec, bitmap, { direction }));
+    await send(`그림 시험 라벨(${width}×${height}점${invert ? ', 반전' : ''})`, buildTsplImageJob(spec, bitmap, { direction, frameDots }));
   };
 
   const copyLog = async () => {

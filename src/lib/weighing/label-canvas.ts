@@ -24,8 +24,8 @@ export async function loadLabelFont(sample: string): Promise<void> {
   await Promise.all([document.fonts.load(`800 60px ${FONT_FAMILY}`, sample), document.fonts.load(`500 30px ${FONT_FAMILY}`, sample)]);
 }
 
-/** 캔버스 크기를 라벨 크기에 맞추고 흰 바탕에 검정으로 그린다. 크기(점)를 돌려준다. 글자가 안쪽 폭보다 넓으면 그 줄만 줄여서 넣는다. */
-export function drawFishLabel(canvas: HTMLCanvasElement, settings: WeighLabelSettings, content: FishLabelContent): { width: number; height: number } {
+/** 캔버스 크기를 라벨 크기에 맞추고 흰 바탕에 검정으로 그린다. 크기와 테두리가 차지하는 폭(점)을 돌려준다. 글자가 안쪽 폭보다 넓으면 그 줄만 줄여서 넣는다. */
+export function drawFishLabel(canvas: HTMLCanvasElement, settings: WeighLabelSettings, content: FishLabelContent): { width: number; height: number; frameDots: number } {
   const { width, height } = labelPixelSize(settings);
   canvas.width = width;
   canvas.height = height;
@@ -57,5 +57,5 @@ export function drawFishLabel(canvas: HTMLCanvasElement, settings: WeighLabelSet
     if (w > layout.innerWidth) ctx.font = `${row.weight} ${Math.max(8, Math.floor((row.fontPx * layout.innerWidth) / w))}px ${FONT_FAMILY}`;
     ctx.fillText(text, row.x, row.baselineY);
   }
-  return { width, height };
+  return { width, height, frameDots: Math.ceil(layout.borderPx * 1.5) }; // 선의 가운데가 가장자리에서 borderPx만큼 안쪽에 있다
 }

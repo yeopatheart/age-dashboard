@@ -89,7 +89,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
     printer.setOnPrinted((id) => {
       printedIds.current.add(id);
       markIfBoth(id, printedIds.current, savedIds.current);
-      if ((pendingLabel.current?.id === id || gLabelIds.current.has(id)) && new Date().getTime() > peelUntil.current) showToast('✓ 라벨 나왔어요 · 생선에 붙여 주세요', 3000); // 아직 담기 전: 담았어요 화면이 없으니 여기서 알린다
+      if ((pendingLabel.current?.id === id || gLabelIds.current.has(id)) && new Date().getTime() > peelUntil.current) showToast('✓ 라벨 보냈어요 · 나오면 생선에 붙여 주세요', 3000); // 아직 담기 전: 담았어요 화면이 없으니 여기서 알린다
     });
     return () => printer.setOnPrinted(null);
   }, [printer, labelSettings, showToast]);
@@ -151,7 +151,7 @@ export function WeighingClient({ lines, initialRecords, initialMethods, unprinte
   // 담았어요 화면의 라벨 한 줄
   const labelLineOf = (id: string): LabelLine | null => {
     const state = labelStateOf(snap, id);
-    if (state === 'printed') return { text: '✓ 라벨 나왔어요 · 생선에 붙여 주세요', tone: 'ok' };
+    if (state === 'printed') return { text: '✓ 라벨 보냈어요 · 나오면 생선에 붙여 주세요', tone: 'ok' };
     if (state === 'printing') return { text: '라벨 보내는 중…', tone: 'wait' };
     if (state === 'failed') return { text: '라벨 안 나옴 · 프린터를 확인해 주세요', tone: 'bad' };
     if (state === 'queued' || saveMap[id] === 'saving') return { text: snap.status === 'ready' ? '라벨 대기 중' : '라벨 대기 중 · 프린터를 연결해 주세요', tone: 'wait' };
