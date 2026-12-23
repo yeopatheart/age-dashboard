@@ -2,27 +2,12 @@
 
 import { estimateEm, fitFontPx } from '@/lib/weighing/fit-text';
 import type { ProductTile, WeighLine } from '@/lib/weighing/lines';
-import { boxNoOf, customersLeft, isLineDone, leftOf, needOf, sizeText, type Fit, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
+import { boxNoOf, customersLeft, isLineDone, kgText, leftOf, needOf, sizeText, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
 import { serialScale, useSerialScale, type SerialScaleSnapshot } from '@/lib/weighing/use-serial-scale';
-import { CustomerGrid, type CustomerItem } from './customer-grid';
+import { CustomerGrid } from './customer-grid';
+import { itemOf, lineItem } from './customer-items';
 import { fmt, PadBody, PadTop, productColor } from './pad-ui';
 import { RecordsPanel, type RecordActions } from './records-panel';
-
-const unitText = (tile: ProductTile): string => (tile.unit === 'kg' ? 'g' : '미');
-
-export function lineItem(line: WeighLine, records: WeighRecord[], fit: Fit | null): CustomerItem {
-  const done = isLineDone(line, records);
-  const mark = fit === 'ok' ? ' ✓' : fit === 'bad' ? ' ⚠' : '';
-  return {
-    key: line.itemId,
-    name: line.customer,
-    box: boxNoOf(line, records),
-    done,
-    qty: `${fmt(line.quantity)}미`,
-    req: done ? '끝' : `${sizeText(line.size)}${mark}`,
-    tone: done ? 'done' : (fit ?? 'free'),
-  };
-}
 
 // ───────── 2. 저울 대기 ─────────
 // 저울이 안 이어졌을 때 무엇을 하면 되는지 한 문장으로.
@@ -33,7 +18,7 @@ function scaleHelp({ status, message }: SerialScaleSnapshot): string {
   return message || '[저울 연결하기]를 눌러 저울을 골라 주세요';
 }
 
-export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, zeroCheck, onManual, recordActions, onAllRecords, onBack, onHelp }: {
+export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, zeroCheck, onManual, onGram, recordActions, onAllRecords, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   leftovers: WeighRecord[]; // 이 상품에 담았는데 주문에서 빠진 기록
@@ -41,6 +26,7 @@ export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, 
   weightG: number;
   zeroCheck: boolean; // 영점 확인이 필요한 가벼운 무게
   onManual: () => void; // 저울을 못 쓸 때 무게를 손으로 입력
+  onGram: () => void; // 무게로 주문한 고객에게 담기
   recordActions: RecordActions;
   onAllRecords: () => void;
   onBack: () => void;
@@ -49,7 +35,8 @@ export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, 
   const serial = useSerialScale();
   const color = productColor(tile.name);
   const left = leftOf(tile, records);
-  const customers = customersLeft(tile, records);
+  const customers = customersLeft({ ...tile, lines: tile.lines.filter((l) => l.unit === 'mi') }, records); // 무게 주문 고객은 아래 버튼에 따로 적는다
+  const gramCount = tile.lines.filter((l) => l.unit === 'kg' && !isLineDone(l, records)).length;
   return (
     <>
       <PadTop title={tile.name} color={color} back={{ label: '상품 고르기', onClick: onBack }} scaleConnected={scaleConnected} onHelp={onHelp} />
@@ -93,8 +80,8 @@ export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, 
                 <div className="flex min-w-[300px] flex-col gap-1 rounded-3xl border-[3px] border-slate-200 bg-white px-8 py-4">
                   <span className="text-[24px] text-slate-500">남은 양</span>
                   <span className="text-[56px] font-black leading-none">
-                    {fmt(left)}
-                    <small className="ml-2 text-[28px] font-bold text-slate-600">{unitText(tile)}</small>
+                    {fmt(left.mi)}
+                    <small className="ml-2 text-[28px] font-bold text-slate-600">미</small>
                   </span>
                 </div>
                 <div className="flex min-w-[300px] flex-col gap-1 rounded-3xl border-[3px] border-slate-200 bg-white px-8 py-4">
@@ -111,6 +98,11 @@ export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, 
                 </div>
               ) : (
                 <div className="text-[26px] text-slate-600">생선을 올리면 무게를 보고 넣을 고객을 알려 드려요</div>
+              )}
+              {gramCount > 0 && (
+                <button type="button" onClick={onGram} className="flex h-[80px] items-center justify-center whitespace-nowrap rounded-2xl border-[3px] border-[#003057] bg-[#e8eef4] px-10 pb-[.12em] text-[30px] font-black leading-none text-[#003057]">
+                  무게로 주문한 고객 {gramCount}곳 담기 · 남은 {kgText(left.g)} →
+                </button>
               )}
               <button
                 type="button"
@@ -139,7 +131,7 @@ const BTN_W = 230;
 
 const CHIP = 'inline-flex h-[44px] flex-none items-center whitespace-nowrap rounded-full px-4 pb-[.12em] font-bold leading-none';
 
-export function WeighScreen({ tile, records, phase, weightG, manual, ranked, chosen, finished, scaleConnected, onPick, onConfirm, onManual, onCancelManual, onBack, onHelp }: {
+export function WeighScreen({ tile, records, phase, weightG, manual, ranked, chosen, gramLines, finished, scaleConnected, onPick, onConfirm, onManual, onCancelManual, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   phase: 'measuring' | 'rec';
@@ -147,6 +139,7 @@ export function WeighScreen({ tile, records, phase, weightG, manual, ranked, cho
   manual: boolean; // 손으로 입력한 무게인지
   ranked: RankedLine[];
   chosen: RankedLine | null;
+  gramLines: WeighLine[]; // 같은 상품을 무게로 주문한 고객. 누르면 무게 주문 화면으로 바뀐다
   finished: WeighLine[]; // 이미 다 담은 줄(회색으로 보여 준다)
   scaleConnected: boolean;
   onPick: (itemId: string) => void;
@@ -160,9 +153,10 @@ export function WeighScreen({ tile, records, phase, weightG, manual, ranked, cho
   const measuring = phase === 'measuring';
   const others = ranked.filter((r) => !chosen || r.line.itemId !== chosen.line.itemId);
   const warn = !measuring && chosen?.fit === 'bad';
-  const items: CustomerItem[] = [
+  const items = [
     ...others.map((r) => lineItem(r.line, records, measuring ? null : r.fit)),
-    ...finished.map((l) => lineItem(l, records, null)),
+    ...gramLines.map((l) => itemOf(l, records)),
+    ...finished.map((l) => itemOf(l, records)),
   ];
 
   const weightText = fmt(weightG);
@@ -261,7 +255,7 @@ export function WeighScreen({ tile, records, phase, weightG, manual, ranked, cho
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-[6px]">
           <div className="h-[34px] flex-none text-[22px] leading-[1.5] text-slate-500">
-            다른 고객에게 저장 · {others.length}곳 · 왼쪽 숫자는 박스 번호{finished.length > 0 && <span className="ml-2 text-[20px] text-slate-400">(끝난 {finished.length}곳은 회색)</span>}
+            다른 고객에게 저장 · {others.length + gramLines.length}곳 · 왼쪽 숫자는 박스 번호{finished.length > 0 && <span className="ml-2 text-[20px] text-slate-400">(끝난 {finished.length}곳은 회색)</span>}
           </div>
           <div className={measuring ? 'opacity-45' : ''} style={{ height: GRID_H }}>
             <CustomerGrid items={items} width={1284} height={GRID_H} onPick={measuring ? undefined : onPick} />

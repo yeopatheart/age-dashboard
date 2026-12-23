@@ -17,16 +17,17 @@ import { usePrinter } from '@/lib/weighing/use-printer';
 import { serialScale, useSerialScale } from '@/lib/weighing/use-serial-scale';
 import { CountPad } from './count-pad';
 import { finishLine, markLabelPrinted, moveWeighing, saveWeighing, setWeighMethod, swapWeighings, voidWeighing } from './actions';
-import { gLineItem, GramScreen, MethodSheet } from './g-screens';
+import { gLineItem, lineItem } from './customer-items';
+import { GramScreen, methodText, MethodSheet } from './g-screens';
 import { PadStage } from './pad-stage';
 import { PadTools } from './pad-tools';
 import { fmt, HelpSheet, Notice, PadModeContext, PadSettingsContext, PadTop } from './pad-ui';
 import { PagerButtons, ProductPick } from './product-pick';
 import { DeleteDialog, MoveDialog, RecordsSheet, recordText, type RecordActions } from './records-panel';
-import { DoneScreen, lineItem, PlacedScreen, WaitScreen, WeighScreen, type LabelLine, type SaveState } from './weigh-screens';
+import { DoneScreen, PlacedScreen, WaitScreen, WeighScreen, type LabelLine, type SaveState } from './weigh-screens';
 import { WeightPad } from './weight-pad';
 
-type Screen = { name: 'pick' } | { name: 'wait'; key: string } | { name: 'gram'; key: string } | { name: 'placed'; key: string; recordId: string; afterDone: boolean } | { name: 'done'; key: string };
+type Screen = { name: 'pick' } | { name: 'wait' | 'gram' | 'done'; key: string } | { name: 'placed'; key: string; recordId: string; afterDone: boolean };
 
 // 화면 맨 위에 보이는 연습 상태 이름(오늘 주문을 저장하는 중이면 없다).
 const MODE_LABEL = { live: null, past: '연습 · 지난 날짜', missing: 'DB 업데이트 필요' } as const;
@@ -77,7 +78,6 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
   const [helpOpen, setHelpOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [methods, setMethods] = useState<Record<string, WeighMethod>>(initialMethods);
-  const [methodSheet, setMethodSheet] = useState<string | null>(null); // 계량 방식을 묻는 중인 상품 칸 key
   const [gPickId, setGPickId] = useState<string | null>(null); // g 주문에서 순서 대신 직접 고른 고객 줄
   const [basketCount, setBasketCount] = useState<number | null>(null); // 바구니째: 이번 바구니의 마리 수
   const [countOpen, setCountOpen] = useState(false);
@@ -159,7 +159,7 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
   const ordered = [
     ...orderTiles(tiles, (t) => isTileDone(t, records)),
     // 수량이 모두 미정인 상품: 아직 잴 수 없지만 주문 목록과 상품이 같아야 하므로 빈 칸으로 보여 준다.
-    ...Object.keys(undecided).filter((name) => !tiles.some((t) => t.name === name)).map((name): ProductTile => ({ key: `undecided|${name}`, name, unit: 'mi', lines: [] })),
+    ...Object.keys(undecided).filter((name) => !tiles.some((t) => t.name === name)).map((name): ProductTile => ({ key: `undecided|${name}`, name, lines: [] })),
   ];
   const tileOf = (key: string): ProductTile | undefined => tiles.find((t) => t.key === key);
 
@@ -237,14 +237,18 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
   // 현재 화면의 저울·추천 상태
   const tile = asked.name === 'pick' ? undefined : tileOf(asked.key);
   // 주문이 바뀌어 상품이 다시 열리거나(새 주문), 끝나거나(남은 주문 취소), 없어지면(모두 취소) 화면도 따라간다.
+  // 마리 수 주문(wait: 무게를 먼저 재고 고객을 고른다)과 무게 주문(gram: 고객을 정하고 담는다)은 한 상품 안에서 남은 쪽으로 이어진다.
+  const openAll = tile ? openLines(tile, records) : [];
+  const openMi = openAll.filter((l) => l.unit === 'mi');
+  const openKg = openAll.filter((l) => l.unit === 'kg');
   const screen: Screen = !tile
     ? { name: 'pick' }
-    : asked.name === 'done' && !isTileDone(tile, records)
-      ? { name: tile.unit === 'kg' ? 'gram' : 'wait', key: tile.key }
-      : (asked.name === 'wait' || asked.name === 'gram') && isTileDone(tile, records)
+    : asked.name === 'placed'
+      ? asked
+      : openAll.length === 0
         ? { name: 'done', key: tile.key }
-        : asked;
-  const open = tile ? openLines(tile, records) : [];
+        : { name: openKg.length === 0 || (openMi.length > 0 && asked.name !== 'gram') ? 'wait' : 'gram', key: tile.key };
+  const open = screen.name === 'gram' ? openKg : openMi; // 지금 화면에서 담는 고객들
   const leftovers = leftoversOf(records, lines);
   const tileLeftovers = leftovers.filter((r) => r.product === tile?.name);
   const manual = manualG !== null; // 손으로 넣은 무게가 있으면 저울 값보다 우선한다(저울이 끊겨도 쓸 수 있다)
@@ -254,15 +258,14 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
   const ranked = hasFish ? rankLines(open, weightG) : [];
   const chosen = ranked.find((r) => r.line.itemId === pickId) ?? ranked[0] ?? null;
 
-  const gMethod: WeighMethod | null = tile && tile.unit === 'kg' ? (methods[tile.name] ?? null) : null;
+  const gMethod: WeighMethod | null = tile ? (methods[tile.name] ?? null) : null;
   const gLine: WeighLine | undefined = screen.name === 'gram' ? (open.find((l) => l.itemId === gPickId) ?? open[0]) : undefined;
   // 담으려던 고객의 줄이 없어졌다(취소되거나 다른 기기에서 끝남). 추천이 말없이 다음 고객으로 넘어가면 엉뚱한 고객에게 담기므로 멈추고 묻는다.
-  const aim = screen.name === 'gram' ? gPickId : screen.name === 'wait' && phase === 'rec' ? pickId : null;
-  const lost = aim !== null && !open.some((l) => l.itemId === aim);
+  const aim = asked.name === 'gram' ? gPickId : asked.name === 'wait' && phase === 'rec' ? pickId : null;
+  const lost = aim !== null && !openAll.some((l) => l.itemId === aim);
   const zeroCheck = !manual && scale.connected && scale.weightG > 0 && scale.weightG < ZERO_CHECK_G;
   const deleting = records.find((r) => r.id === deleteId);
   const moving = records.find((r) => r.id === moveId);
-  const tileHasRecords = tile ? records.some((r) => tile.lines.some((l) => l.itemId === r.itemId)) : false;
   const clearGram = () => {
     setBasketCount(null);
     setCountOpen(false);
@@ -281,8 +284,9 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
   // "주문이 빠졌어요"를 확인한 뒤: 화면에 말해 준 다음 고객으로 넘어간다.
   const leaveLost = () => {
     autoPick.current = true;
-    if (screen.name === 'gram') setGPickId(open[0]?.itemId ?? null);
-    else setPickId(ranked[0]?.line.itemId ?? null);
+    setScreen(screen);
+    setGPickId(screen.name === 'gram' ? (openKg[0]?.itemId ?? null) : null);
+    setPickId(screen.name === 'wait' ? (ranked[0]?.line.itemId ?? null) : null);
   };
   // 주문에서 빠졌는데 아직 꺼내지 않은 생선. 한 고객·상품씩 알린다.
   const toPull = live ? leftovers.filter((r) => !pulled.has(r.id)) : [];
@@ -312,24 +316,15 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
     setManualG(null);
     setPickId(null);
     clearGram();
-    if (target.unit === 'kg') {
-      if (isTileDone(target, records)) setScreen({ name: 'done', key: target.key });
-      else if (methods[target.name]) {
-        setScreen({ name: 'gram', key: target.key });
-        setGPickId(openLines(target, records)[0]?.itemId ?? null);
-        if (methods[target.name] === 'piece' && real.stable) startLabel(target.name, real.weightG);
-      } else setMethodSheet(target.key); // 처음 여는 상품: 어떻게 재는지 한 번 묻는다
-      return;
-    }
-    if (isTileDone(target, records)) {
-      setScreen({ name: 'done', key: target.key });
-      return;
-    }
-    setScreen({ name: 'wait', key: target.key });
-    if (real.stable) {
-      startLabel(target.name, real.weightG); // 상품을 고르기 전에 이미 올려 둔 생선
-      aimAt(openLines(target, records), real.weightG);
-    }
+    const left = openLines(target, records);
+    const mi = left.filter((l) => l.unit === 'mi');
+    setScreen({ name: left.length === 0 ? 'done' : mi.length > 0 ? 'wait' : 'gram', key: target.key });
+    if (left.length === 0) return;
+    if (mi.length === 0) setGPickId(left[0].itemId);
+    if (!real.stable) return;
+    // 상품을 고르기 전에 이미 올려 둔 생선
+    if (mi.length > 0) aimAt(mi, real.weightG);
+    if (mi.length > 0 || methods[target.name] === 'piece') startLabel(target.name, real.weightG);
   };
 
   // 담고 나면 저울은 비어 있는 것으로 본다. 실제 저울에서는 그 생선을 내릴 때까지 무시한다.
@@ -368,30 +363,46 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
   const enterManual = (grams: number) => {
     setManualG(grams);
     setPadOpen(false);
-    if (tile && screen.name === 'wait') aimAt(open, grams);
+    if (screen.name === 'wait' && (pickId === null || autoPick.current)) aimAt(open, grams);
+    if (screen.name === 'gram' && gLine) setGPickId(gLine.itemId);
     // 바구니째는 라벨이 없고, 같은 무게를 다시 넣으면 이미 나온 라벨을 그대로 쓴다.
-    if (tile && gMethod !== 'basket' && pendingLabel.current?.grams !== grams) startLabel(tile.name, grams);
+    if (tile && (screen.name === 'wait' || gMethod === 'piece') && pendingLabel.current?.grams !== grams) startLabel(tile.name, grams);
   };
 
   // ───────── g 주문 ─────────
-  const chooseMethod = (name: string, method: WeighMethod) => {
+  // 재는 방식을 정하거나 바꾼다. 앞에 담은 기록은 그대로 두고 다음 생선부터 새 방식으로 잰다. 저울에 올려 둔 것도 그대로 이어서 잰다.
+  const chooseMethod = (method: WeighMethod) => {
+    if (!tile) return;
+    const { name } = tile;
+    if (gMethod !== null) showToast(`이제부터 ${methodText(method)} 재요 · 앞에 담은 기록은 그대로예요`, 4000);
     setMethods((m) => ({ ...m, [name]: method }));
+    setBasketCount(null);
+    if (method === 'basket') retireLabel(); // 바구니째는 라벨이 없다
+    else if (phase === 'rec' && !pendingLabel.current) startLabel(name, weightG);
     if (mode !== 'missing') {
       enqueue(async () => {
         const result = await setWeighMethod(name, method).catch(() => ({ error: '인터넷이 끊겼어요' }));
-        if (result.error) showToast(`계량 방식을 서버에 저장하지 못했어요: ${result.error}`);
+        if (result.error) showToast(`재는 방식을 서버에 저장하지 못했어요: ${result.error}`);
       });
     }
-    const target = tiles.find((t) => t.key === methodSheet);
-    setMethodSheet(null);
-    if (target && screen.name === 'pick') {
-      setScreen({ name: 'gram', key: target.key });
-      setGPickId(openLines(target, records)[0]?.itemId ?? null);
+  };
+
+  // 같은 상품 안에서 고객을 고른다. 그 고객의 주문 단위에 맞는 화면으로 바뀌고, 저울에 올려 둔 생선은 그대로 이어진다.
+  const pickCustomer = (itemId: string) => {
+    const line = openAll.find((l) => l.itemId === itemId);
+    if (!line || !tile) return;
+    autoPick.current = false;
+    setBasketCount(null);
+    if (line.unit === 'kg') {
+      setPickId(null);
+      setGPickId(itemId);
+      setScreen({ name: 'gram', key: tile.key });
+      if (gMethod === 'basket') retireLabel();
     } else {
-      retireLabel();
-      fake.remove();
-      setManualG(null);
-      setBasketCount(null);
+      setGPickId(null);
+      setPickId(itemId);
+      setScreen({ name: 'wait', key: tile.key });
+      if (phase === 'rec' && !pendingLabel.current) startLabel(tile.name, weightG); // 바구니째 재던 것을 마리 수 고객에게 담을 때
     }
   };
 
@@ -444,16 +455,15 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
     if (manual || padOpen || !tile) return;
     if (screen.name === 'placed') {
       clearPlacedTimer();
-      const done = open.length === 0;
-      setScreen(done ? { name: 'done', key: screen.key } : { name: 'wait', key: screen.key });
-      if (!done) {
-        startLabel(tile.name, grams);
-        aimAt(open, grams);
-      }
+      setScreen({ name: openMi.length > 0 ? 'wait' : openKg.length > 0 ? 'gram' : 'done', key: screen.key });
+      if (openMi.length > 0) aimAt(openMi, grams);
+      else if (openKg.length > 0) setGPickId(openKg[0].itemId);
+      if (openMi.length > 0 || (openKg.length > 0 && gMethod === 'piece')) startLabel(tile.name, grams);
     } else if (screen.name === 'wait' || (screen.name === 'gram' && gMethod === 'piece')) {
       startLabel(tile.name, grams);
       if (screen.name === 'wait' && (pickId === null || autoPick.current)) aimAt(open, grams); // 사람이 고른 고객은 그대로 둔다
     }
+    if (screen.name === 'gram' && gLine) setGPickId(gLine.itemId);
   };
   useEffect(() => serialScale.start(), []);
 
@@ -507,7 +517,7 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
     if (!last || !tile) return;
     const next = records.map((r) => (r.id === last.id ? { ...r, closes: true } : r));
     setRecords(next);
-    setGPickId(openLines(tile, next)[0]?.itemId ?? null);
+    setGPickId(openLines(tile, next).find((l) => l.unit === 'kg')?.itemId ?? null);
     setLastGId(null);
     touch(last.id);
     if (last.id in saveMap) {
@@ -571,14 +581,13 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
     if (screen.name === 'gram' && gLine) setGPickId(gLine.itemId);
   };
 
-  // 담은 기록의 X에서 "지울게요": 끝난 상품이었으면 남은 고객이 생기므로 다시 재는 화면으로 연다.
+  // 담은 기록의 X에서 "지울게요". 끝난 상품이었으면 남은 고객이 생겨 다시 재는 화면이 된다.
   const confirmDelete = (record: WeighRecord) => {
     setDeleteId(null);
     setSwapId(null);
     keepCustomer();
     if (record.id === lastGId) setLastGId(null);
-    const next = removeRecord(record);
-    if (screen.name === 'done' && tile && !isTileDone(tile, next)) setScreen(tile.unit === 'kg' ? { name: 'gram', key: tile.key } : { name: 'wait', key: tile.key });
+    removeRecord(record);
   };
 
   // 옮기거나 맞바꾼 기록을 화면에 먼저 반영하고 서버에 알린다. 서버가 거절하면 원래대로 돌린다.
@@ -637,7 +646,7 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
     setMoveId(null);
     setSwapId(null);
     keepCustomer();
-    const line = open.find((l) => l.itemId === itemId);
+    const line = openAll.find((l) => l.itemId === itemId);
     if (!line) return;
     const next = moveRecord(records, record.id, line);
     const boxNo = boxNoOf(line, records) ?? 0;
@@ -645,8 +654,8 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
   };
   const recordActions: RecordActions = { selectedId: swapId, onSelect: selectRecord, onMove: setMoveId, onDelete: setDeleteId };
   const moveItems = (record: WeighRecord) => {
-    const targets = open.filter((l) => l.itemId !== record.itemId);
-    return tile?.unit === 'kg' ? targets.map((l) => gLineItem(l, records)) : rankLines(targets, record.grams).map((r) => lineItem(r.line, records, r.fit));
+    const mi = record.pieces === null ? openMi.filter((l) => l.itemId !== record.itemId) : []; // 바구니째 잰 것은 마리 수 고객에게 옮길 수 없다
+    return [...rankLines(mi, record.grams).map((r) => lineItem(r.line, records, r.fit)), ...openKg.filter((l) => l.itemId !== record.itemId).map((l) => gLineItem(l, records))];
   };
 
   const putFish = (kind: 'good' | 'bad') => {
@@ -700,11 +709,11 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
     view = doneView(tile);
   } else if (screen.name === 'gram') {
     view =
-      gLine && gMethod ? (
+      gLine ? (
         <GramScreen
           tile={tile}
           line={gLine}
-          method={gMethod}
+          method={gMethod ?? 'piece'}
           records={records}
           leftovers={tileLeftovers}
           phase={phase}
@@ -713,10 +722,9 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
           count={basketCount}
           scaleConnected={scale.connected}
           zeroCheck={zeroCheck}
-          others={open.filter((l) => l.itemId !== gLine.itemId)}
+          others={[...openKg.filter((l) => l.itemId !== gLine.itemId), ...openMi]}
           finished={tile.lines.filter((l) => isLineDone(l, records))}
           canUndo={lastGId !== null && records.some((r) => r.id === lastGId)}
-          methodLocked={tileHasRecords}
           onSave={() => {
             if (phase === 'rec') saveG(weightG);
           }}
@@ -727,10 +735,10 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
             setManualG(null);
           }}
           onCount={() => setCountOpen(true)}
-          onPickLine={setGPickId}
+          onPickLine={pickCustomer}
           onUndo={undoG}
           onAllRecords={() => setRecordsOpen(true)}
-          onMethod={() => setMethodSheet(tile.key)}
+          onMethod={chooseMethod}
           onBack={goHome}
           onHelp={() => setHelpOpen(true)}
         />
@@ -751,6 +759,7 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
         weightG={scale.weightG}
         zeroCheck={scale.connected && scale.weightG > 0 && scale.weightG < ZERO_CHECK_G}
         onManual={() => setPadOpen(true)}
+        onGram={() => pickCustomer(openKg[0].itemId)}
         recordActions={recordActions}
         onAllRecords={() => setRecordsOpen(true)}
         onBack={goHome}
@@ -769,10 +778,8 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
         chosen={phase === 'rec' ? chosen : null}
         finished={tile.lines.filter((l) => isLineDone(l, records))}
         scaleConnected={scale.connected}
-        onPick={(id) => {
-          autoPick.current = false;
-          setPickId(id);
-        }}
+        gramLines={openKg}
+        onPick={pickCustomer}
         onConfirm={confirm}
         onManual={() => setPadOpen(true)}
         onCancelManual={() => {
@@ -792,14 +799,14 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
       <PadStage>
         {view}
         {failedCount > 0 && (
-          <div className="absolute bottom-6 right-6 z-50 flex items-center gap-4 rounded-2xl bg-[#991b1b] py-3 pl-6 pr-3 text-[26px] font-bold text-white">
+          <div className="absolute bottom-6 right-6 z-30 flex items-center gap-4 rounded-2xl bg-[#991b1b] py-3 pl-6 pr-3 text-[26px] font-bold text-white">
             <span>저장 안 됨 {failedCount}건</span>
             <button type="button" onClick={retryFailed} className="flex h-[56px] items-center rounded-xl bg-white px-6 text-[26px] font-black leading-none text-[#991b1b]">
               다시 저장
             </button>
           </div>
         )}
-        <div className="absolute bottom-6 left-6 z-50 flex max-w-[800px] flex-col items-start gap-3">
+        <div className="absolute bottom-6 left-6 z-30 flex max-w-[800px] flex-col items-start gap-3">
           {toast && <div className="rounded-2xl bg-slate-900/90 px-6 py-4 text-[26px] font-bold text-white">{toast}</div>}
           {live && (offline || liveStatus === 'down') && <div className="rounded-2xl bg-[#92400e] px-6 py-4 text-[24px] font-bold text-white">주문 목록과 연결이 끊겼어요 · 저절로 다시 확인해요</div>}
           {changes.length > 0 && (
@@ -858,14 +865,7 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
             onClose={() => setCountOpen(false)}
           />
         )}
-        {methodSheet && (
-          <MethodSheet
-            productName={tiles.find((t) => t.key === methodSheet)?.name ?? ''}
-            current={methods[tiles.find((t) => t.key === methodSheet)?.name ?? ''] ?? null}
-            onChoose={(method) => chooseMethod(tiles.find((t) => t.key === methodSheet)?.name ?? '', method)}
-            onClose={() => setMethodSheet(null)}
-          />
-        )}
+        {tile && screen.name === 'gram' && gMethod === null && <MethodSheet productName={tile.name} onChoose={chooseMethod} onClose={goHome} />}
         {finishAsk && gLine && gLine.itemId === finishAsk && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55">
             <div className="flex w-[860px] flex-col gap-6 rounded-[28px] bg-white p-8">

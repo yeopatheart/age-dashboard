@@ -44,56 +44,33 @@ export interface SizeRange {
   maxG: number | null;
 }
 
-// 상품 칸 하나 = 같은 상품 이름 + 같은 단위. 활전갱이 미와 활전갱이 kg은 칸이 둘이다(재는 방식이 다르다).
+// 상품 칸 하나 = 상품 이름 하나. 마리 수로 받은 주문(미)과 무게로 받은 주문(kg)이 섞여 있을 수 있고, 재는 화면은 고객 줄의 단위가 정한다.
 export interface ProductTile {
-  key: string;
+  key: string; // 상품 이름
   name: string;
-  unit: WeighUnit;
   lines: WeighLine[];
 }
 
-export function tileKey(name: string, unit: WeighUnit): string {
-  return `${name}|${unit}`;
-}
-
 export function groupTiles(lines: WeighLine[]): ProductTile[] {
-  const byKey = new Map<string, ProductTile>();
+  const byName = new Map<string, ProductTile>();
   for (const line of lines) {
     const name = line.product.trim();
-    const key = tileKey(name, line.unit);
-    const tile = byKey.get(key);
+    const tile = byName.get(name);
     if (tile) tile.lines.push(line);
-    else byKey.set(key, { key, name, unit: line.unit, lines: [line] });
+    else byName.set(name, { key: name, name, lines: [line] });
   }
-  return [...byKey.values()];
+  return [...byName.values()];
 }
 
-const UNIT_RANK: Record<WeighUnit, number> = { mi: 0, kg: 1 };
-
-// 주문량 = 그 상품을 주문한 고객 수. 미와 kg은 수량을 합칠 수 없어서 고객 수로 비교한다.
-// 같은 상품 이름이면 단위가 달라도 한 묶음으로 붙이고, 고객은 한 번만 센다.
-// 묶음 순서: 안 끝난 묶음(주문량 많은 순) → 끝난 묶음(주문량 많은 순). 동률은 이름 가나다순.
+// 순서: 안 끝난 상품(주문한 고객이 많은 순) → 끝난 상품(같은 순). 미와 kg은 수량을 합칠 수 없어서 고객 수로 비교한다. 동률은 이름 가나다순.
 export function orderTiles(tiles: ProductTile[], isDone: (tile: ProductTile) => boolean): ProductTile[] {
-  const groups = new Map<string, ProductTile[]>();
-  for (const tile of tiles) {
-    const list = groups.get(tile.name);
-    if (list) list.push(tile);
-    else groups.set(tile.name, [tile]);
-  }
-  const ranked = [...groups.entries()].map(([name, list]) => ({
-    name,
-    list,
-    customers: new Set(list.flatMap((t) => t.lines.map((l) => l.dailyId))).size,
-    done: list.every(isDone),
-  }));
-  ranked.sort((a, b) => {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    if (a.customers !== b.customers) return b.customers - a.customers;
-    return a.name.localeCompare(b.name, 'ko');
+  const rank = new Map(tiles.map((t) => [t, { done: isDone(t), customers: new Set(t.lines.map((l) => l.dailyId)).size }]));
+  return [...tiles].sort((a, b) => {
+    const x = rank.get(a)!;
+    const y = rank.get(b)!;
+    if (x.done !== y.done) return x.done ? 1 : -1;
+    return y.customers - x.customers || a.name.localeCompare(b.name, 'ko');
   });
-  return ranked.flatMap((g) =>
-    [...g.list].sort((a, b) => b.lines.length - a.lines.length || UNIT_RANK[a.unit] - UNIT_RANK[b.unit]),
-  );
 }
 
 export function paginate<T>(items: T[], size: number): T[][] {
