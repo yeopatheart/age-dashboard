@@ -11,10 +11,10 @@ function tile(lines: WeighLine[]): ProductTile {
   return { key: '활전갱이|mi', name: '활전갱이', unit: 'mi', lines };
 }
 function rec(itemId: string, id = '1'): WeighRecord {
-  return { id, itemId, grams: 1000, boxNo: 1, manual: false, pieces: null, closes: false, at: 0, edited: false };
+  return { id, itemId, product: '활전갱이', customer: itemId, grams: 1000, boxNo: 1, manual: false, pieces: null, closes: false, at: 0, edited: false };
 }
 function gRec(itemId: string, id: string, grams: number, pieces: number | null = null, closes = false): WeighRecord {
-  return { id, itemId, grams, boxNo: 0, manual: true, pieces, closes, at: 0, edited: false };
+  return { id, itemId, product: '활전갱이', customer: itemId, grams, boxNo: 0, manual: true, pieces, closes, at: 0, edited: false };
 }
 
 test('left quantity and progress follow saved weighings', () => {
@@ -140,13 +140,13 @@ test('g-order status follows the tolerance around the order weight', () => {
 test('groupRecords: one card per customer line, latest customer first, records in the order they were weighed', () => {
   const t = tile([line('a', 'A', 10, [1]), line('b', 'B', 8, [1, 2]), line('c', 'C', 3, [3])]);
   const groups = groupRecords(t, [rec('b', '1'), rec('a', '2'), rec('b', '3'), rec('other', '4')]);
-  assert.deepEqual(groups.map((g) => [g.line.itemId, g.records.map((r) => r.id)]), [['b', ['1', '3']], ['a', ['2']]]);
+  assert.deepEqual(groups.map((g) => [g.key, g.records.map((r) => r.id)]), [['b', ['1', '3']], ['a', ['2']]]);
 });
 
 test('fitGroups: fills the rows, and the last card keeps its latest weights and counts the rest', () => {
   const t = tile([line('a', 'A', 10, [1]), line('b', 'B', 8, [1]), line('c', 'C', 3, [3])]);
   const many = (item: string, n: number, from: number) => Array.from({ length: n }, (_, i) => rec(item, String(from + i)));
-  const ids = (records: WeighRecord[]) => fitGroups(groupRecords(t, records), 5).map((g) => [g.line.itemId, g.records.length, g.records[0].id, g.hidden]);
+  const ids = (records: WeighRecord[]) => fitGroups(groupRecords(t, records), 5).map((g) => [g.key, g.records.length, g.records[0].id, g.hidden]);
   assert.deepEqual(ids([...many('a', 2, 10), ...many('b', 2, 20), ...many('c', 2, 30)]), [['c', 2, '30', 0], ['b', 2, '20', 0], ['a', 1, '11', 1]]);
   assert.deepEqual(ids(many('a', 8, 10)), [['a', 5, '13', 3]]);
   assert.deepEqual(ids([]), []);

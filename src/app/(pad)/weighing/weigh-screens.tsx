@@ -33,9 +33,10 @@ function scaleHelp({ status, message }: SerialScaleSnapshot): string {
   return message || '[저울 연결하기]를 눌러 저울을 골라 주세요';
 }
 
-export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, onManual, recordActions, onAllRecords, onBack, onHelp }: {
+export function WaitScreen({ tile, records, leftovers, scaleConnected, weightG, zeroCheck, onManual, recordActions, onAllRecords, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
+  leftovers: WeighRecord[]; // 이 상품에 담았는데 주문에서 빠진 기록
   scaleConnected: boolean;
   weightG: number;
   zeroCheck: boolean; // 영점 확인이 필요한 가벼운 무게
@@ -121,7 +122,7 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
             </>
           )}
         </div>
-        <RecordsPanel tile={tile} records={records} actions={recordActions} onAll={onAllRecords} />
+        <RecordsPanel tile={tile} records={records} leftovers={leftovers} actions={recordActions} onAll={onAllRecords} />
       </PadBody>
     </>
   );
@@ -348,9 +349,10 @@ export function PlacedScreen({ tile, line, record, saveState, labelLine, undoSec
 }
 
 // ───────── 상품 끝 ─────────
-export function DoneScreen({ tile, records, scaleConnected, recordActions, onAllRecords, onHome, onBack, onHelp }: {
+export function DoneScreen({ tile, records, leftovers, scaleConnected, recordActions, onAllRecords, onHome, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
+  leftovers: WeighRecord[]; // 이 상품에 담았는데 주문에서 빠진 기록
   scaleConnected: boolean;
   recordActions: RecordActions;
   onAllRecords: () => void;
@@ -372,7 +374,7 @@ export function DoneScreen({ tile, records, scaleConnected, recordActions, onAll
             다음 상품 고르기
           </button>
         </div>
-        <RecordsPanel tile={tile} records={records} actions={recordActions} onAll={onAllRecords} />
+        <RecordsPanel tile={tile} records={records} leftovers={leftovers} actions={recordActions} onAll={onAllRecords} />
       </PadBody>
     </>
   );

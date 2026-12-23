@@ -47,13 +47,14 @@ export function gLineItem(line: WeighLine, records: WeighRecord[]): CustomerItem
 }
 
 export function GramScreen({
-  tile, line, method, records, phase, weightG, manual, count, scaleConnected, zeroCheck, others, finished, canUndo, methodLocked,
+  tile, line, method, records, leftovers, phase, weightG, manual, count, scaleConnected, zeroCheck, others, finished, canUndo, methodLocked,
   onSave, onFinish, onManual, onCancelManual, onCount, onPickLine, onUndo, onAllRecords, onMethod, onBack, onHelp,
 }: {
   tile: ProductTile;
   line: WeighLine; // 지금 담는 고객 줄
   method: WeighMethod;
   records: WeighRecord[];
+  leftovers: WeighRecord[];
   phase: 'idle' | 'measuring' | 'rec';
   weightG: number;
   manual: boolean;
@@ -106,7 +107,7 @@ export function GramScreen({
   const mainEnabled = rec && !zeroCheck && (!basket || count !== null);
   const onMain = needCount && hasFish ? onCount : onSave; // 마리 수를 안 적었으면 이 버튼이 숫자 패드를 연다
 
-  const tileCount = records.filter((r) => tile.lines.some((l) => l.itemId === r.itemId)).length;
+  const tileCount = records.filter((r) => tile.lines.some((l) => l.itemId === r.itemId)).length + leftovers.length;
   const shownMax = basket ? 3 : 5;
   const shown = mine.slice(-shownMax);
   const hidden = mine.length - shown.length;

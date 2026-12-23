@@ -1,12 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/types/database';
 import { fetchAll, mapChunks } from '@/lib/supabase/fetch-all';
-import { businessIdsInBothRounds, nameWithRound } from '@/lib/orders';
+import { businessIdsInBothRounds, isUndecidedQuantity, nameWithRound } from '@/lib/orders';
 import { orderSignature, parseStoredPlans, type LiveOrderItem } from '@/lib/packing/server';
 import { parseSizeSpec, type SizeSpec } from '@/lib/size-spec';
 import { loadAppSettings } from '@/lib/settings-server';
 import { boxOrdinalsByItem, mulbongBoxesLast, type BoxContent } from './boxes';
-import { weighUnitOf, type SizeRange, type WeighLine } from './lines';
+import { weighUnitOf, type SizeRange, type WeighDay, type WeighLine } from './lines';
 
 type Client = SupabaseClient<Database>;
 
@@ -18,7 +18,7 @@ function sizeRangeOf(spec: SizeSpec | null): SizeRange | null {
 // 계량대 패드가 그날 저울에 올릴 주문 줄(미·kg 단위, 취소·미출고 제외)을 읽는다. 읽기만 한다.
 // 박스 할당 화면의 loadPackingRows는 읽으면서 추천을 만들어 저장하므로 쓰지 않는다.
 // 박스 번호: 제출한 박스 할당이 있으면 그것을, 없으면 지금 주문과 지문이 같은 추천(1순위)을 따른다. 둘 다 없으면 모른다(빈 배열).
-export async function loadWeighLines(supabase: Client, orderDate: string): Promise<WeighLine[]> {
+export async function loadWeighLines(supabase: Client, orderDate: string): Promise<WeighDay> {
   const { data: dailies, error: dailyError } = await supabase
     .from('daily_businesses')
     .select('id, business_id, round, display_name')
@@ -27,7 +27,7 @@ export async function loadWeighLines(supabase: Client, orderDate: string): Promi
     .order('id');
   if (dailyError) throw new Error(`계량 고객 조회 실패: ${dailyError.message}`);
   const dailyRows = dailies ?? [];
-  if (dailyRows.length === 0) return [];
+  if (dailyRows.length === 0) return { lines: [], undecided: {}, dailyIds: [], itemIds: [] };
   const dailyIds = dailyRows.map((d) => d.id);
   const businessIds = [...new Set(dailyRows.map((d) => d.business_id))];
 
@@ -61,9 +61,16 @@ export async function loadWeighLines(supabase: Client, orderDate: string): Promi
 
   // 취소·미출고를 뺀 살아 있는 줄(박스 할당 화면과 같은 기준).
   const liveByDaily = new Map<string, { row: (typeof items)[number]; quantity: number }[]>();
+  const undecidedCustomers = new Map<string, Set<string>>();
   for (const row of items) {
+    if (row.change_status === 'cancelled') continue;
+    if (isUndecidedQuantity({ quantity: Number(row.quantity), unit: row.unit })) {
+      const name = row.product_name_raw.trim();
+      undecidedCustomers.set(name, (undecidedCustomers.get(name) ?? new Set<string>()).add(row.daily_business_id));
+      continue;
+    }
     const quantity = Number(row.quantity) - Number(row.unshipped_quantity ?? 0);
-    if (row.change_status === 'cancelled' || quantity <= 0) continue;
+    if (quantity <= 0) continue;
     const list = liveByDaily.get(row.daily_business_id);
     if (list) list.push({ row, quantity });
     else liveByDaily.set(row.daily_business_id, [{ row, quantity }]);
@@ -155,5 +162,10 @@ export async function loadWeighLines(supabase: Client, orderDate: string): Promi
       });
     }
   }
-  return lines;
+  return {
+    lines,
+    undecided: Object.fromEntries([...undecidedCustomers].map(([name, customers]) => [name, customers.size])),
+    dailyIds,
+    itemIds: items.map((i) => i.id),
+  };
 }

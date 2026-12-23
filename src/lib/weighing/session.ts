@@ -5,7 +5,9 @@ import type { ProductTile, SizeRange, WeighLine } from './lines';
 // 저울에서 한 번 담은 기록. 오늘 주문의 직접 입력 무게는 weighings 표에 저장하고, 시험 무게는 화면 안에서만 들고 있다.
 export interface WeighRecord {
   id: string; // 패드 화면이 만든 uuid(저장한 기록도 같은 값)
-  itemId: string;
+  itemId: string; // 담은 주문 줄. 주문이 지워졌으면 빈 문자열
+  product: string; // 담을 때의 상품·고객 이름(주문이 취소된 뒤에도 무엇인지 알 수 있게)
+  customer: string;
   grams: number;
   boxNo: number; // 담은 박스 번호(모르면 0)
   manual: boolean; // 저울 값이 아니라 손으로 넣은 무게
@@ -18,17 +20,23 @@ export interface WeighRecord {
 // ───────── 담은 기록 보기·지우기 ─────────
 // 한 고객 줄에 담은 기록 묶음(카드 한 장). 기록은 담은 순서대로다.
 export interface RecordGroup {
-  line: WeighLine;
+  key: string;
+  customer: string;
+  leftover: boolean; // 주문이 취소돼 갈 곳이 없는 기록("남은 것")
   records: WeighRecord[];
 }
 
-// 이 상품에 담은 기록을 고객 줄별로 묶는다. 가장 최근에 담은 고객이 맨 앞이다.
-export function groupRecords(tile: ProductTile, records: WeighRecord[]): RecordGroup[] {
+// 이 상품에 담은 기록을 고객 줄별로 묶는다. 남은 것이 맨 앞이고, 그다음은 가장 최근에 담은 고객부터다.
+// leftovers: 주문 줄이 없어진 기록 가운데 이 상품의 것(live.ts의 leftoversOf).
+export function groupRecords(tile: ProductTile, records: WeighRecord[], leftovers: WeighRecord[] = []): RecordGroup[] {
   const last = (g: RecordGroup): number => records.lastIndexOf(g.records[g.records.length - 1]);
-  return tile.lines
-    .map((line) => ({ line, records: records.filter((r) => r.itemId === line.itemId) }))
-    .filter((g) => g.records.length > 0)
-    .sort((a, b) => last(b) - last(a));
+  const byLatest = (groups: RecordGroup[]): RecordGroup[] => groups.filter((g) => g.records.length > 0).sort((a, b) => last(b) - last(a));
+  const lost = new Map<string, WeighRecord[]>();
+  for (const r of leftovers) lost.set(r.customer, [...(lost.get(r.customer) ?? []), r]);
+  return [
+    ...byLatest([...lost].map(([customer, list]) => ({ key: `left:${customer}`, customer, leftover: true, records: list }))),
+    ...byLatest(tile.lines.map((l) => ({ key: l.itemId, customer: l.customer, leftover: false, records: records.filter((r) => r.itemId === l.itemId) }))),
+  ];
 }
 
 export interface ShownGroup extends RecordGroup {
@@ -42,7 +50,7 @@ export function fitGroups(groups: RecordGroup[], maxRows: number): ShownGroup[] 
   for (const group of groups) {
     if (room === 0) break;
     const records = group.records.slice(-room);
-    shown.push({ line: group.line, records, hidden: group.records.length - records.length });
+    shown.push({ ...group, records, hidden: group.records.length - records.length });
     room -= records.length;
   }
   return shown;
@@ -61,7 +69,7 @@ export function swapRecords(records: WeighRecord[], aId: string, bId: string): W
   const a = records.find((r) => r.id === aId);
   const b = records.find((r) => r.id === bId);
   if (!a || !b || a === b) return records;
-  const into = (fish: WeighRecord, slot: WeighRecord): WeighRecord => ({ ...fish, itemId: slot.itemId, boxNo: slot.boxNo, closes: slot.closes, edited: true });
+  const into = (fish: WeighRecord, slot: WeighRecord): WeighRecord => ({ ...fish, itemId: slot.itemId, customer: slot.customer, boxNo: slot.boxNo, closes: slot.closes, edited: true });
   return records.map((r) => (r === a ? into(b, a) : r === b ? into(a, b) : r));
 }
 
@@ -69,7 +77,7 @@ export function swapRecords(records: WeighRecord[], aId: string, bId: string): W
 export function moveRecord(records: WeighRecord[], id: string, line: WeighLine): WeighRecord[] {
   const target = records.find((r) => r.id === id);
   if (!target || target.itemId === line.itemId) return records;
-  return [...dropRecord(records, id), { ...target, itemId: line.itemId, boxNo: boxNoOf(line, records) ?? 0, closes: false, edited: true }];
+  return [...dropRecord(records, id), { ...target, itemId: line.itemId, customer: line.customer, boxNo: boxNoOf(line, records) ?? 0, closes: false, edited: true }];
 }
 
 export const savesOf = (records: WeighRecord[], itemId: string): number => records.filter((r) => r.itemId === itemId).length;

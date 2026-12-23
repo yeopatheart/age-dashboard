@@ -39,20 +39,27 @@ export interface WeighingRow {
   pieces: number | null;
   closes_line: boolean;
   product_name: string;
+  customer_name: string;
   created_at: string;
   edited_at: string | null; // 옮기거나 맞바꾼 시각
   label_printed_at: string | null; // 비어 있으면 라벨이 프린터로 나간 적이 없다
 }
 
-// 오늘 읽은 기록을 화면 기록으로 바꾼다. 주문 줄이 사라졌거나 취소돼 오늘 목록에 없는 줄은 뺀다(그 기록은 "남은 것"으로 다룬다: 다음 PR).
-export function recordsFromRows(rows: WeighingRow[], knownItemIds: Set<string>): WeighRecord[] {
-  const records: WeighRecord[] = [];
-  for (const row of rows) {
-    if (!row.order_item_id || !knownItemIds.has(row.order_item_id)) continue;
-    records.push({ id: row.id, itemId: row.order_item_id, grams: row.grams, boxNo: row.box_no, manual: row.manual, pieces: row.pieces, closes: row.closes_line, at: Date.parse(row.created_at), edited: row.edited_at !== null });
-  }
-  return records;
-}
+// 오늘 읽은 기록을 화면 기록으로 바꾼다. 주문이 취소되거나 지워진 기록도 함께 돌려준다(화면이 "남은 것"으로 보여 준다).
+export const recordsFromRows = (rows: WeighingRow[]): WeighRecord[] =>
+  rows.map((row) => ({
+    id: row.id,
+    itemId: row.order_item_id ?? '',
+    product: row.product_name.trim(),
+    customer: row.customer_name,
+    grams: row.grams,
+    boxNo: row.box_no,
+    manual: row.manual,
+    pieces: row.pieces,
+    closes: row.closes_line,
+    at: Date.parse(row.created_at),
+    edited: row.edited_at !== null,
+  }));
 
 // 저장은 됐는데 라벨이 안 나간 기록(프린터가 꺼져 있었거나 화면을 닫았을 때)을 다시 뽑을 수 있게 라벨 한 장 값으로 바꾼다.
 export function unprintedJobs(rows: WeighingRow[], knownItemIds: Set<string>): LabelJob[] {

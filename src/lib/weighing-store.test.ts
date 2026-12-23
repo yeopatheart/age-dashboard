@@ -12,6 +12,7 @@ const row = (id: string, itemId: string | null, grams: number, boxNo: number, ma
   pieces,
   closes_line: closes,
   product_name: '활전갱이',
+  customer_name: '시험횟집',
   created_at: '2026-12-18T09:30:00.000Z',
   label_printed_at: printedAt,
   edited_at: null,
@@ -43,18 +44,17 @@ test('uuid check accepts only well-formed ids', () => {
   assert.equal(isUuid(12), false);
 });
 
-test('rows become records and rows of unknown items are dropped', () => {
+test('every row becomes a record, also when its order was cancelled or deleted', () => {
   const rows: WeighingRow[] = [
     row('r1', 'a', 1870, 2, true),
-    row('r2', 'gone', 900, 1, true),
     row('r3', null, 800, 1, false),
-    row('r4', 'b', 500, 0, false),
     row('r5', 'b', 3240, 0, true, null, 12, true),
   ];
-  assert.deepEqual(recordsFromRows(rows, new Set(['a', 'b'])), [
-    { id: 'r1', itemId: 'a', grams: 1870, boxNo: 2, manual: true, pieces: null, closes: false, at: AT, edited: false },
-    { id: 'r4', itemId: 'b', grams: 500, boxNo: 0, manual: false, pieces: null, closes: false, at: AT, edited: false },
-    { id: 'r5', itemId: 'b', grams: 3240, boxNo: 0, manual: true, pieces: 12, closes: true, at: AT, edited: false },
+  const names = { product: '활전갱이', customer: '시험횟집' };
+  assert.deepEqual(recordsFromRows(rows), [
+    { id: 'r1', itemId: 'a', ...names, grams: 1870, boxNo: 2, manual: true, pieces: null, closes: false, at: AT, edited: false },
+    { id: 'r3', itemId: '', ...names, grams: 800, boxNo: 1, manual: false, pieces: null, closes: false, at: AT, edited: false },
+    { id: 'r5', itemId: 'b', ...names, grams: 3240, boxNo: 0, manual: true, pieces: 12, closes: true, at: AT, edited: false },
   ]);
 });
 

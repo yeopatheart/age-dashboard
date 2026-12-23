@@ -50,11 +50,12 @@ interface Props {
   ordered: ProductTile[];
   records: WeighRecord[];
   page: number;
+  undecided: Record<string, number>; // 수량 미정인 상품 → 고객 수
   onOpen: (tile: ProductTile) => void;
 }
 
 // 상품 고르기: 한 화면에 TILES_PER_PAGE개, 넘으면 쪽으로 나눈다. 안 끝난 상품이 앞이라 1쪽에 할 일이 모인다.
-export function ProductPick({ ordered, records, page, onOpen }: Props) {
+export function ProductPick({ ordered, records, page, undecided, onOpen }: Props) {
   const pages = paginate(ordered, TILES_PER_PAGE);
   const current = Math.min(page, Math.max(0, pages.length - 1));
   const tiles = pages[current] ?? [];
@@ -72,13 +73,15 @@ export function ProductPick({ ordered, records, page, onOpen }: Props) {
         style={{ gap: GAP, gridTemplateColumns: `repeat(${g.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${g.rows}, minmax(0, 1fr))` }}
       >
         {tiles.map((tile) => {
+          const waiting = undecided[tile.name] ?? 0;
+          if (tile.lines.length === 0) return <UndecidedCard key={tile.key} name={tile.name} count={waiting} nameFont={fitFontPx(tile.name, innerW, nameMax, 18)} qtyFont={qtyMax} />;
           const done = isTileDone(tile, records);
           const left = leftOf(tile, records);
           const nameText = done ? `${tile.name} ✓` : tile.name;
           const nameFont = fitFontPx(nameText, innerW, nameMax, 18);
           const leftText = tile.unit === 'kg' ? kgText(left) : `${fmt(left)}미`; // 상품 고르기에서만 kg 상품을 kg으로 보인다(재는 화면은 g)
           const withCustomers = `잔량 ${leftText} · 고객 ${customersLeft(tile, records)}곳`;
-          const qtyText = done ? '완료' : estimateEm(withCustomers) * qtyMax <= innerW ? withCustomers : `잔량 ${leftText}`;
+          const qtyText = waiting > 0 ? `${done ? '완료' : `잔량 ${leftText}`} · 미정 ${waiting}곳` : done ? '완료' : estimateEm(withCustomers) * qtyMax <= innerW ? withCustomers : `잔량 ${leftText}`;
           const qtyFont = fitFontPx(qtyText, innerW, qtyMax, 16);
           return (
             <button
@@ -102,5 +105,19 @@ export function ProductPick({ ordered, records, page, onOpen }: Props) {
         })}
       </div>
     </PadBody>
+  );
+}
+
+// 주문은 들어왔는데 수량이 모두 미정인 상품. 수량이 정해지면 저절로 누를 수 있는 칸으로 바뀐다.
+function UndecidedCard({ name, count, nameFont, qtyFont }: { name: string; count: number; nameFont: number; qtyFont: number }) {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-col justify-center gap-2 rounded-[18px] border-[3px] border-dashed border-[#f59e0b] bg-[#fffbeb] py-3 pl-6 pr-3">
+      <div className="font-black leading-[1.35] text-[#1a1a2e]" style={{ fontSize: nameFont }}>
+        {name}
+      </div>
+      <div className="font-bold leading-[1.35] text-[#92400e]" style={{ fontSize: qtyFont }}>
+        수량 미정 · 고객 {count}곳
+      </div>
+    </div>
   );
 }

@@ -20,7 +20,7 @@ export default async function WeighingPage({ searchParams }: { searchParams: Pro
   const today = todayKST();
   const orderDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today ? date : today;
   const supabase = await createClient();
-  const [access, lines, saved, methodResult, labelSettings] = await Promise.all([
+  const [access, day, saved, methodResult, labelSettings] = await Promise.all([
     accessCheck,
     loadWeighLines(supabase, orderDate),
     rowsOrMissing(loadWeighings(supabase, orderDate)),
@@ -28,9 +28,9 @@ export default async function WeighingPage({ searchParams }: { searchParams: Pro
     loadWeighLabel(supabase),
   ]);
   const mode = saved.missing || methodResult.missing ? 'missing' : orderDate === today ? 'live' : 'past';
-  const known = new Set(lines.map((l) => l.itemId));
-  const records = recordsFromRows(saved.rows, known);
+  const known = new Set(day.lines.map((l) => l.itemId));
+  const records = recordsFromRows(saved.rows);
   const unprinted = mode === 'live' ? unprintedJobs(saved.rows, known) : []; // 오늘 저장은 했는데 라벨이 안 나간 기록
   // 머리줄의 설정 버튼은 "라벨 설정" 메뉴를 볼 수 있는 계정에만 보인다(계량대 전용 계정은 누르면 되돌아오므로 숨긴다).
-  return <WeighingPad loadedAt={new Date().getTime()} lines={lines} initialRecords={records} initialMethods={methodResult.value ?? {}} unprinted={unprinted} labelSettings={labelSettings} mode={mode} orderDate={orderDate} exitHref={firstAllowedHref(access, 'weighing')} settingsHref={can(access, 'labels:view') ? '/labels' : null} />;
+  return <WeighingPad loadedAt={new Date().getTime()} day={day} initialRecords={records} initialMethods={methodResult.value ?? {}} unprinted={unprinted} labelSettings={labelSettings} mode={mode} orderDate={orderDate} exitHref={firstAllowedHref(access, 'weighing')} settingsHref={can(access, 'labels:view') ? '/labels' : null} />;
 }

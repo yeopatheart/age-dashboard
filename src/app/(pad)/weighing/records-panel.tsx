@@ -35,11 +35,11 @@ function RecordCard({ group, hidden = 0, wide, actions }: { group: RecordGroup; 
   const edited = group.records.some((r) => r.edited);
   const stacked = !wide && group.records.some((r) => r.pieces !== null); // 바구니째는 무게 칸이 길어서 이름 아래에 놓는다
   return (
-    <div className={`flex gap-3 rounded-2xl border-2 border-slate-200 bg-white py-2 pl-4 pr-2 ${stacked ? 'flex-col' : 'items-start'}`}>
+    <div className={`flex gap-3 rounded-2xl border-2 py-2 pl-4 pr-2 ${group.leftover ? 'border-[#dc2626] bg-[#fef2f2]' : 'border-slate-200 bg-white'} ${stacked ? 'flex-col' : 'items-start'}`}>
       <div className={`min-w-0 pt-1 ${wide ? 'w-[260px] flex-none' : stacked ? '' : 'flex-1'}`}>
-        <div className="break-keep text-[24px] font-bold leading-[1.25] text-[#1a1a2e]">{group.line.customer}</div>
+        <div className="break-keep text-[24px] font-bold leading-[1.25] text-[#1a1a2e]">{group.customer}</div>
         <div className="text-[18px] leading-[1.35] text-slate-500">
-          {timesOf(group.records)}
+          {group.leftover ? <b className="text-[#b91c1c]">⚠ 남은 것 · 주문에서 빠짐</b> : timesOf(group.records)}
           {edited && <b className="text-[#92400e]"> · 수정됨</b>}
         </div>
         {hidden > 0 && <div className="text-[18px] font-bold leading-[1.35] text-[#92400e]">앞에 {hidden}건 더 있어요</div>}
@@ -47,12 +47,13 @@ function RecordCard({ group, hidden = 0, wide, actions }: { group: RecordGroup; 
       <div className={wide ? 'flex min-w-0 flex-1 flex-wrap justify-end gap-2' : 'flex flex-none flex-col items-end gap-2'}>
         {group.records.map((r) => {
           const selected = actions.selectedId === r.id;
-          const name = `${group.line.customer} ${recordText(r)}`;
+          const name = `${group.customer} ${recordText(r)}`;
           return (
             <div key={r.id} className="flex items-center gap-[6px]">
               <button
                 type="button"
                 onClick={() => actions.onSelect(r.id)}
+                disabled={group.leftover} // 빠진 주문의 자리로 다른 생선을 보낼 수는 없다. 옮기기만 된다
                 aria-pressed={selected}
                 aria-label={`${name} 바꾸기`}
                 className={`flex h-[56px] items-center gap-2 whitespace-nowrap rounded-xl border-[3px] px-3 pb-[.1em] text-[26px] font-black leading-none tabular-nums ${
@@ -83,12 +84,12 @@ function SwapHint({ groups, actions }: { groups: RecordGroup[]; actions: RecordA
     return (
       <div className="flex-none rounded-xl bg-[#1d4ed8] px-4 py-2 text-[22px] font-bold leading-snug text-white">{recordText(picked.r)} 선택 · 바꿀 다른 고객의 무게를 누르세요</div>
     );
-  if (groups.length < 2) return null;
+  if (groups.filter((g) => !g.leftover).length < 2) return null;
   return <div className="flex-none px-1 text-[20px] leading-snug text-slate-600">무게 두 개를 차례로 누르면 서로 바뀌어요</div>;
 }
 
-export function RecordsPanel({ tile, records, actions, onAll }: { tile: ProductTile; records: WeighRecord[]; actions: RecordActions; onAll: () => void }) {
-  const groups = groupRecords(tile, records);
+export function RecordsPanel({ tile, records, leftovers, actions, onAll }: { tile: ProductTile; records: WeighRecord[]; leftovers: WeighRecord[]; actions: RecordActions; onAll: () => void }) {
+  const groups = groupRecords(tile, records, leftovers);
   const shown = fitGroups(groups, PANEL_ROWS);
   const more = shown.length < groups.length || shown.some((g) => g.hidden > 0);
   return (
@@ -110,7 +111,7 @@ export function RecordsPanel({ tile, records, actions, onAll }: { tile: ProductT
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
           {shown.map((g) => (
-            <RecordCard key={g.line.itemId} group={g} hidden={g.hidden} wide={false} actions={actions} />
+            <RecordCard key={g.key} group={g} hidden={g.hidden} wide={false} actions={actions} />
           ))}
         </div>
       )}
@@ -123,8 +124,8 @@ export function RecordsPanel({ tile, records, actions, onAll }: { tile: ProductT
   );
 }
 
-export function RecordsSheet({ tile, records, actions, onClose }: { tile: ProductTile; records: WeighRecord[]; actions: RecordActions; onClose: () => void }) {
-  const groups = groupRecords(tile, records);
+export function RecordsSheet({ tile, records, leftovers, actions, onClose }: { tile: ProductTile; records: WeighRecord[]; leftovers: WeighRecord[]; actions: RecordActions; onClose: () => void }) {
+  const groups = groupRecords(tile, records, leftovers);
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55">
       <div className="flex max-h-[740px] w-[1160px] flex-col gap-4 rounded-[28px] bg-white p-8">
@@ -138,7 +139,7 @@ export function RecordsSheet({ tile, records, actions, onClose }: { tile: Produc
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-2xl bg-slate-200/70 p-3">
             {groups.map((g) => (
-              <RecordCard key={g.line.itemId} group={g} wide actions={actions} />
+              <RecordCard key={g.key} group={g} wide actions={actions} />
             ))}
           </div>
         )}
@@ -163,9 +164,7 @@ export function MoveDialog({ customer, record, items, onPick, onClose }: { custo
           <CustomerGrid items={items} width={1096} height={400} onPick={onPick} />
         ) : (
           <div className="py-8 text-center text-[28px] leading-snug text-slate-600">
-            남은 고객이 없어요
-            <br />
-            다른 고객과 바꾸려면 무게 두 개를 차례로 누르세요
+            이 상품에 남은 고객이 없어요
           </div>
         )}
         <button type="button" onClick={onClose} className="flex h-[80px] items-center justify-center rounded-3xl border-[3px] border-slate-400 bg-white pb-[.12em] text-[32px] font-bold leading-none text-slate-700">
@@ -176,7 +175,7 @@ export function MoveDialog({ customer, record, items, onPick, onClose }: { custo
   );
 }
 
-export function DeleteDialog({ customer, record, onConfirm, onClose }: { customer: string; record: WeighRecord; onConfirm: () => void; onClose: () => void }) {
+export function DeleteDialog({ customer, leftover, record, onConfirm, onClose }: { customer: string; leftover: boolean; record: WeighRecord; onConfirm: () => void; onClose: () => void }) {
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/55">
       <div className="flex w-[860px] flex-col gap-6 rounded-[28px] bg-white p-8">
@@ -187,7 +186,7 @@ export function DeleteDialog({ customer, record, onConfirm, onClose }: { custome
             {recordText(record)} <span className="text-[24px] font-medium text-slate-600">· {hhmm(record.at)}에 담음</span>
           </span>
         </div>
-        <div className="text-[26px] leading-snug text-slate-700">지우면 이 고객은 다시 남은 고객이 돼요.</div>
+        <div className="text-[26px] leading-snug text-slate-700">{leftover ? '지우면 이 남은 것 기록이 없어져요.' : '지우면 이 고객은 다시 남은 고객이 돼요.'}</div>
         <div className="flex gap-4">
           <button type="button" onClick={onClose} className="flex h-[88px] flex-1 items-center justify-center rounded-3xl border-[3px] border-slate-400 bg-white pb-[.12em] text-[34px] font-bold leading-none text-slate-700">
             그대로 둘게요
