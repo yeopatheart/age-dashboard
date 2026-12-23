@@ -2,9 +2,10 @@
 
 import { estimateEm, fitFontPx } from '@/lib/weighing/fit-text';
 import type { ProductTile, WeighLine } from '@/lib/weighing/lines';
-import { boxNoOf, customersLeft, isLineDone, leftOf, needOf, savesOf, sizeText, type Fit, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
+import { boxNoOf, customersLeft, isLineDone, leftOf, needOf, sizeText, type Fit, type RankedLine, type WeighRecord } from '@/lib/weighing/session';
 import { serialScale, useSerialScale, type SerialScaleSnapshot } from '@/lib/weighing/use-serial-scale';
 import { fmt, PadBody, PadTop, productColor } from './pad-ui';
+import { RecordsPanel } from './records-panel';
 
 const unitText = (tile: ProductTile): string => (tile.unit === 'kg' ? 'g' : '미');
 
@@ -105,7 +106,7 @@ function lineItem(line: WeighLine, records: WeighRecord[], fit: Fit | null): Cus
   return {
     key: line.itemId,
     name: line.customer,
-    box: boxNoOf(line, savesOf(records, line.itemId)),
+    box: boxNoOf(line, records),
     done,
     qty: `${fmt(line.quantity)}미`,
     req: done ? '끝' : `${sizeText(line.size)}${mark}`,
@@ -122,13 +123,15 @@ function scaleHelp({ status, message }: SerialScaleSnapshot): string {
   return message || '[저울 연결하기]를 눌러 저울을 골라 주세요';
 }
 
-export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, onManual, onBack, onHelp }: {
+export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, onManual, onDelete, onAllRecords, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   scaleConnected: boolean;
   weightG: number;
   zeroCheck: boolean; // 영점 확인이 필요한 가벼운 무게
   onManual: () => void; // 저울을 못 쓸 때 무게를 손으로 입력
+  onDelete: (id: string) => void; // 담은 기록의 X
+  onAllRecords: () => void;
   onBack: () => void;
   onHelp: () => void;
 }) {
@@ -139,8 +142,8 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
   return (
     <>
       <PadTop title={tile.name} color={color} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
-      <PadBody className="flex flex-col items-center justify-center gap-6">
-        <div className="flex w-[760px] flex-col items-center gap-6">
+      <PadBody className="flex items-stretch gap-6">
+        <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-6">
           <div className="flex items-center gap-3 rounded-full border-[3px] bg-white px-6 pb-[calc(.5rem+.12em)] pt-2 text-[30px] font-bold" style={{ borderColor: color }}>
             <i className="h-4 w-4 rounded-full" style={{ background: color }} />
             {tile.name}
@@ -208,6 +211,7 @@ export function WaitScreen({ tile, records, scaleConnected, weightG, zeroCheck, 
             </>
           )}
         </div>
+        <RecordsPanel tile={tile} records={records} onDelete={onDelete} onAll={onAllRecords} />
       </PadBody>
     </>
   );
@@ -255,14 +259,14 @@ export function WeighScreen({ tile, records, phase, weightG, manual, ranked, cho
 
   // 선택된 고객 카드: 번호 · 고객명 · 담을게요 한 줄, 상품·수량과 요구를 다음 줄에 나란히
   const line = !measuring && chosen ? chosen.line : null;
-  const boxNo = line ? boxNoOf(line, savesOf(records, line.itemId)) : null;
+  const boxNo = line ? boxNoOf(line, records) : null;
   const need = line ? needOf(line) : 1;
   const title = line ? line.customer : '무게를 재는 중…';
   const nameFont = fitFontPx(title, REC_INNER_W - 14 - 14 - BTN_W - 110, 46, 26);
   const badgeSz = Math.round(nameFont * 1.2); // 번호 칸 높이 = 고객명 글자 한 줄 높이
 
   const prodText = line ? `${tile.name} ${fmt(line.quantity)}미` : tile.name;
-  const boxText = line && need > 1 ? `박스 ${savesOf(records, line.itemId) + 1}/${need}` : '';
+  const boxText = line && need > 1 && boxNo != null ? `박스 ${line.boxes.indexOf(boxNo) + 1}/${need}` : '';
   let reqText = '안정되면 알려 드려요';
   if (chosen && line) {
     const per = `마리당 평균 ${fmt(chosen.avgG)}g`;
@@ -390,7 +394,7 @@ export function PlacedScreen({ tile, line, record, saveState, labelLine, undoSec
 }) {
   const notice = SAVE_NOTICE[saveState];
   const need = needOf(line);
-  const progress = need > 1 ? `${fmt(line.quantity / need)}미 · 박스 ${record.boxNo || '?'}/${need}` : `${fmt(line.quantity)}미`;
+  const progress = need > 1 ? `${fmt(line.quantity / need)}미 · 박스 ${line.boxes.indexOf(record.boxNo) + 1 || '?'}/${need}` : `${fmt(line.quantity)}미`;
   const nameFont = fitFontPx(line.customer, 660, 100, 52);
   return (
     <div className="absolute inset-0 z-30 flex flex-col bg-[#16a34a] text-white">
@@ -434,10 +438,12 @@ export function PlacedScreen({ tile, line, record, saveState, labelLine, undoSec
 }
 
 // ───────── 상품 끝 ─────────
-export function DoneScreen({ tile, records, scaleConnected, onHome, onBack, onHelp }: {
+export function DoneScreen({ tile, records, scaleConnected, onDelete, onAllRecords, onHome, onBack, onHelp }: {
   tile: ProductTile;
   records: WeighRecord[];
   scaleConnected: boolean;
+  onDelete: (id: string) => void;
+  onAllRecords: () => void;
   onHome: () => void;
   onBack: () => void;
   onHelp: () => void;
@@ -446,14 +452,17 @@ export function DoneScreen({ tile, records, scaleConnected, onHome, onBack, onHe
   return (
     <>
       <PadTop title={tile.name} color={productColor(tile.name)} onBack={onBack} scaleConnected={scaleConnected} onHelp={onHelp} />
-      <PadBody className="flex flex-col items-center justify-center gap-5">
-        <div className="text-[110px] leading-none text-[#16a34a]">✓</div>
-        <div className="text-[72px] font-black leading-[1.1]">{tile.name} 끝!</div>
-        <div className="text-[30px] text-slate-500">고객 {customers}곳 모두 담았어요</div>
-        <div className="text-[26px] text-slate-600">주문이 더 들어오면 이 상품이 다시 열려요</div>
-        <button type="button" onClick={onHome} className="mt-2 flex h-[104px] w-[560px] items-center justify-center rounded-3xl bg-[#003057] pb-[.12em] text-[44px] font-black leading-none text-white">
-          다음 상품 고르기
-        </button>
+      <PadBody className="flex items-stretch gap-6">
+        <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-5">
+          <div className="text-[110px] leading-none text-[#16a34a]">✓</div>
+          <div className="whitespace-nowrap font-black leading-[1.1]" style={{ fontSize: fitFontPx(`${tile.name} 끝!`, 740, 72, 36) }}>{tile.name} 끝!</div>
+          <div className="text-[30px] text-slate-500">고객 {customers}곳 모두 담았어요</div>
+          <div className="text-[26px] text-slate-600">주문이 더 들어오면 이 상품이 다시 열려요</div>
+          <button type="button" onClick={onHome} className="mt-2 flex h-[104px] w-[560px] items-center justify-center rounded-3xl bg-[#003057] pb-[.12em] text-[44px] font-black leading-none text-white">
+            다음 상품 고르기
+          </button>
+        </div>
+        <RecordsPanel tile={tile} records={records} onDelete={onDelete} onAll={onAllRecords} />
       </PadBody>
     </>
   );

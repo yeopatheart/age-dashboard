@@ -11,6 +11,47 @@ export interface WeighRecord {
   manual: boolean; // 저울 값이 아니라 손으로 넣은 무게
   pieces: number | null; // 바구니째 잰 g 주문의 마리 수. 한 마리씩·미 단위 주문은 null(건수가 마리 수)
   closes: boolean; // 이 기록으로 그 고객 줄을 끝냈다(g 주문)
+  at: number; // 담은 시각(ms)
+}
+
+// ───────── 담은 기록 보기·지우기 ─────────
+// 한 고객 줄에 담은 기록 묶음(카드 한 장). 기록은 담은 순서대로다.
+export interface RecordGroup {
+  line: WeighLine;
+  records: WeighRecord[];
+}
+
+// 이 상품에 담은 기록을 고객 줄별로 묶는다. 가장 최근에 담은 고객이 맨 앞이다.
+export function groupRecords(tile: ProductTile, records: WeighRecord[]): RecordGroup[] {
+  const last = (g: RecordGroup): number => records.lastIndexOf(g.records[g.records.length - 1]);
+  return tile.lines
+    .map((line) => ({ line, records: records.filter((r) => r.itemId === line.itemId) }))
+    .filter((g) => g.records.length > 0)
+    .sort((a, b) => last(b) - last(a));
+}
+
+export interface ShownGroup extends RecordGroup {
+  hidden: number; // 자리가 모자라 안 보이는 앞 기록 수
+}
+
+// 옆 패널에 들어갈 만큼만 고른다(무게 칸 maxRows줄). 마지막 카드가 넘치면 최근 기록부터 보이고 몇 건이 더 있는지 센다.
+export function fitGroups(groups: RecordGroup[], maxRows: number): ShownGroup[] {
+  const shown: ShownGroup[] = [];
+  let room = maxRows;
+  for (const group of groups) {
+    if (room === 0) break;
+    const records = group.records.slice(-room);
+    shown.push({ line: group.line, records, hidden: group.records.length - records.length });
+    room -= records.length;
+  }
+  return shown;
+}
+
+// 기록 하나를 지운다. 끝낸 g 주문 줄이었으면 다시 열어 남은 고객으로 돌린다(서버의 voidWeighing과 같은 규칙).
+export function dropRecord(records: WeighRecord[], id: string): WeighRecord[] {
+  const target = records.find((r) => r.id === id);
+  if (!target) return records;
+  return records.filter((r) => r.id !== id).map((r) => (r.itemId === target.itemId && r.closes ? { ...r, closes: false } : r));
 }
 
 export const savesOf = (records: WeighRecord[], itemId: string): number => records.filter((r) => r.itemId === itemId).length;
@@ -26,9 +67,10 @@ export const openLines = (tile: ProductTile, records: WeighRecord[]): WeighLine[
 
 export const isTileDone = (tile: ProductTile, records: WeighRecord[]): boolean => openLines(tile, records).length === 0;
 
-// 지금 올릴 차례의 박스 번호(이미 담은 횟수 번째). 박스 할당을 아직 모르면 null.
-export function boxNoOf(line: WeighLine, saves: number): number | null {
-  return line.boxes[Math.min(saves, line.boxes.length - 1)] ?? null;
+// 지금 올릴 차례의 박스 번호: 아직 담지 않은 첫 박스(앞 박스의 기록을 지웠으면 그 박스로 돌아간다). 다 담았으면 마지막 박스, 박스 할당을 아직 모르면 null.
+export function boxNoOf(line: WeighLine, records: WeighRecord[]): number | null {
+  const filled = new Set(records.filter((r) => r.itemId === line.itemId).map((r) => r.boxNo));
+  return line.boxes.find((b) => !filled.has(b)) ?? line.boxes[line.boxes.length - 1] ?? null;
 }
 
 // 한 번 올릴 때 들어가는 마리 수(미 단위). 마리 수를 박스 수로 나눈다.

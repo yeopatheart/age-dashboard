@@ -48,7 +48,7 @@ export function recordsFromRows(rows: WeighingRow[], knownItemIds: Set<string>):
   const records: WeighRecord[] = [];
   for (const row of rows) {
     if (!row.order_item_id || !knownItemIds.has(row.order_item_id)) continue;
-    records.push({ id: row.id, itemId: row.order_item_id, grams: row.grams, boxNo: row.box_no, manual: row.manual, pieces: row.pieces, closes: row.closes_line });
+    records.push({ id: row.id, itemId: row.order_item_id, grams: row.grams, boxNo: row.box_no, manual: row.manual, pieces: row.pieces, closes: row.closes_line, at: Date.parse(row.created_at) });
   }
   return records;
 }

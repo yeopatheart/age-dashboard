@@ -48,7 +48,7 @@ export function gLineItem(line: WeighLine, records: WeighRecord[]): CustomerItem
 
 export function GramScreen({
   tile, line, method, records, phase, weightG, manual, count, scaleConnected, zeroCheck, others, finished, canUndo, methodLocked,
-  onSave, onFinish, onManual, onCancelManual, onCount, onPickLine, onUndo, onMethod, onBack, onHelp,
+  onSave, onFinish, onManual, onCancelManual, onCount, onPickLine, onUndo, onAllRecords, onMethod, onBack, onHelp,
 }: {
   tile: ProductTile;
   line: WeighLine; // 지금 담는 고객 줄
@@ -71,6 +71,7 @@ export function GramScreen({
   onCount: () => void; // 마리 수 숫자 패드 열기
   onPickLine: (itemId: string) => void;
   onUndo: () => void;
+  onAllRecords: () => void; // 이 상품에 담은 기록 모두 보기
   onMethod: () => void;
   onBack: () => void;
   onHelp: () => void;
@@ -105,11 +106,12 @@ export function GramScreen({
   const mainEnabled = rec && !zeroCheck && (!basket || count !== null);
   const onMain = needCount && hasFish ? onCount : onSave; // 마리 수를 안 적었으면 이 버튼이 숫자 패드를 연다
 
-  const shownMax = basket ? 3 : 6;
+  const tileCount = records.filter((r) => tile.lines.some((l) => l.itemId === r.itemId)).length;
+  const shownMax = basket ? 3 : 5;
   const shown = mine.slice(-shownMax);
   const hidden = mine.length - shown.length;
   const longest = shown.reduce((m, r) => (chipText(r).length > m.length ? chipText(r) : m), '');
-  const chipFont = fitFontPx(longest || '000g', Math.floor((AREA_W - 24 - 8 * 7 - 360) / Math.max(1, shown.length + (hidden > 0 ? 1 : 0))) - 28, 30, 18);
+  const chipFont = fitFontPx(longest || '000g', Math.floor((AREA_W - 24 - 8 * 8 - 520) / Math.max(1, shown.length + (hidden > 0 ? 1 : 0))) - 28, 30, 18);
 
   const items: CustomerItem[] = [...others.map((l) => gLineItem(l, records)), ...finished.map((l) => gLineItem(l, records))];
 
@@ -211,7 +213,15 @@ export function GramScreen({
               ))}
             </div>
           )}
-          <button type="button" disabled={!canUndo} onClick={onUndo} className={`flex w-[280px] flex-none items-center justify-center rounded-2xl border-[3px] pb-[.12em] text-[26px] font-bold leading-none ${canUndo ? 'border-slate-400 bg-white text-slate-700' : 'border-slate-200 bg-slate-100 text-slate-400'}`}>
+          <button
+            type="button"
+            disabled={tileCount === 0}
+            onClick={onAllRecords}
+            className={`flex w-[220px] flex-none items-center justify-center rounded-2xl border-[3px] pb-[.12em] text-[26px] font-bold leading-none ${tileCount === 0 ? 'border-slate-200 bg-slate-100 text-slate-400' : 'border-[#003057] bg-[#003057] text-white'}`}
+          >
+            담은 기록 {tileCount}건
+          </button>
+          <button type="button" disabled={!canUndo} onClick={onUndo} className={`flex w-[240px] flex-none items-center justify-center rounded-2xl border-[3px] pb-[.12em] text-[26px] font-bold leading-none ${canUndo ? 'border-slate-400 bg-white text-slate-700' : 'border-slate-200 bg-slate-100 text-slate-400'}`}>
             ↶ 방금 것 지우기
           </button>
         </div>
