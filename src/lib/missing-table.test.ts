@@ -37,3 +37,9 @@ test('weighings.edited_at 열이나 swap_weighings 함수가 없으면(0086 미�
   assert.equal(missingTable('Could not find the function public.swap_weighings(p_a, p_b) in the schema cache'), 'weighing_edits');
   assert.deepEqual(migrationsFor(['weighing_edits']), ['0086_weighing_edits.sql']);
 });
+
+test('weigh_shortages 표나 weighings.fish_count 열이 없으면(0087 미적용) 마이그레이션 0087 안내로 본다', () => {
+  assert.equal(missingTable('column weighings.fish_count does not exist'), 'weigh_shortages');
+  assert.equal(missingTable("Could not find the table 'public.weigh_shortages' in the schema cache"), 'weigh_shortages');
+  assert.deepEqual(migrationsFor(['weigh_shortages']), ['0087_weighing_shortage.sql']);
+});

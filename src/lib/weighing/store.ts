@@ -26,6 +26,13 @@ export function checkPieces(pieces: unknown): string | null {
   return null;
 }
 
+// 잰 마리 수: 없음(null, 무게 주문)이거나 0보다 크고 999 이하. 박스가 둘이면 7마리를 3.5마리씩으로 셀 수 있어 정수가 아닐 수 있다.
+export function checkFish(fish: unknown): string | null {
+  if (fish === null) return null;
+  if (typeof fish !== 'number' || !Number.isFinite(fish) || fish <= 0 || fish > MAX_PIECES) return '잰 마리 수가 맞지 않아요.';
+  return null;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
@@ -37,6 +44,7 @@ export interface WeighingRow {
   box_no: number;
   manual: boolean;
   pieces: number | null;
+  fish_count: number | null;
   closes_line: boolean;
   product_name: string;
   customer_name: string;
@@ -56,6 +64,7 @@ export const recordsFromRows = (rows: WeighingRow[]): WeighRecord[] =>
     boxNo: row.box_no,
     manual: row.manual,
     pieces: row.pieces,
+    fish: row.fish_count === null ? null : Number(row.fish_count),
     closes: row.closes_line,
     at: Date.parse(row.created_at),
     edited: row.edited_at !== null,

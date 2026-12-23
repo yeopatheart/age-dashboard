@@ -6,7 +6,7 @@ import { requirePermission } from '@/lib/permissions/access';
 import { todayKST } from '@/lib/order-date';
 import { missingTable } from '@/lib/supabase/missing-table';
 import { isWeighMethod, weighUnitOf, type WeighMethod } from '@/lib/weighing/lines';
-import { checkBoxNo, checkGrams, checkPieces, isUuid } from '@/lib/weighing/store';
+import { checkBoxNo, checkFish, checkGrams, checkPieces, isUuid } from '@/lib/weighing/store';
 
 export interface SaveWeighingInput {
   id: string; // 화면이 만든 uuid: 같은 저장을 다시 보내도(재시도) 한 줄만 쌓인다
@@ -15,9 +15,10 @@ export interface SaveWeighingInput {
   boxNo: number;
   manual: boolean;
   pieces: number | null; // 바구니째 잰 g 주문의 마리 수(그 밖에는 null)
+  fish: number | null; // 마리 수 주문을 잴 때 이 무게에 든 마리 수(무게 주문은 null)
 }
 
-const TABLE_MISSING = '계량 기록 표가 아직 없어요. 마이그레이션 0084~0086(0084_weighings.sql, 0085_weighing_g_orders.sql, 0086_weighing_edits.sql)을 먼저 적용해 주세요.';
+const TABLE_MISSING = '계량 기록 표가 아직 없어요. 마이그레이션 0084~0087(0084_weighings.sql, 0085_weighing_g_orders.sql, 0086_weighing_edits.sql, 0087_weighing_shortage.sql)을 먼저 적용해 주세요.';
 
 // 무게를 담을 주문 줄을 읽어 검사한다: 오늘 주문의 살아 있는 줄(취소·미출고 아님)만 받고, 기록에 복사해 둘 상품·고객 이름도 함께 돌려준다.
 async function readTarget(supabase: Awaited<ReturnType<typeof createClient>>, orderItemId: string) {
@@ -65,7 +66,7 @@ export async function saveWeighing(input: SaveWeighingInput): Promise<{ error: s
   const boxError = checkBoxNo(input.boxNo);
   if (boxError) return { error: boxError };
   if (typeof input.manual !== 'boolean') return { error: '직접 입력 여부가 맞지 않아요.' };
-  const piecesError = checkPieces(input.pieces);
+  const piecesError = checkPieces(input.pieces) ?? checkFish(input.fish);
   if (piecesError) return { error: piecesError };
 
   const supabase = await createClient();
@@ -83,6 +84,7 @@ export async function saveWeighing(input: SaveWeighingInput): Promise<{ error: s
       box_no: input.boxNo,
       manual: input.manual,
       pieces: input.pieces,
+      fish_count: input.fish,
       created_by: access.userId,
     },
     { onConflict: 'id', ignoreDuplicates: true },
@@ -212,6 +214,29 @@ export async function setWeighMethod(productName: string, method: WeighMethod): 
   if (error) {
     if (missingTable(error.message) !== null) return { error: TABLE_MISSING };
     return { error: `계량 방식을 저장하지 못했어요: ${error.message}` };
+  }
+  return { error: null };
+}
+
+// 물량이 모자라 주문보다 적게 주기로 한 줄을 정하거나 되돌린다. 계량 화면에만 쓰고 실제 주문과 정산은 바꾸지 않는다.
+// allowed: 줄 수 있는 양(마리 수 주문은 마리, 무게 주문은 g). null이면 주문대로 되돌린다.
+export async function saveShortages(orderDate: string, entries: { itemId: string; allowed: number | null }[]): Promise<{ error: string | null }> {
+  const access = await requirePermission('weighing:view');
+  if (orderDate !== todayKST()) return { error: '오늘 주문만 바꿀 수 있어요.' };
+  if (!Array.isArray(entries) || entries.length === 0 || entries.length > 500) return { error: '바꿀 고객이 맞지 않아요.' };
+  if (!entries.every((e) => isUuid(e.itemId) && (e.allowed === null || (Number.isInteger(e.allowed) && e.allowed >= 0 && e.allowed <= 10_000_000)))) return { error: '줄 수 있는 양이 맞지 않아요.' };
+  const db = (await createClient()) as unknown as SupabaseClient;
+  const fail = (message: string) => ({ error: missingTable(message) !== null ? TABLE_MISSING : `물량을 저장하지 못했어요: ${message}` });
+  const cut = entries.filter((e) => e.allowed !== null);
+  if (cut.length > 0) {
+    const now = new Date().toISOString();
+    const { error } = await db.from('weigh_shortages').upsert(cut.map((e) => ({ order_item_id: e.itemId, order_date: orderDate, allowed: e.allowed, updated_at: now, updated_by: access.userId })), { onConflict: 'order_item_id' });
+    if (error) return fail(error.message);
+  }
+  const back = entries.filter((e) => e.allowed === null).map((e) => e.itemId);
+  if (back.length > 0) {
+    const { error } = await db.from('weigh_shortages').delete().in('order_item_id', back);
+    if (error) return fail(error.message);
   }
   return { error: null };
 }

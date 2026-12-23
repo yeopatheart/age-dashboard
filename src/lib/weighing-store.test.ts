@@ -10,6 +10,7 @@ const row = (id: string, itemId: string | null, grams: number, boxNo: number, ma
   box_no: boxNo,
   manual,
   pieces,
+  fish_count: null,
   closes_line: closes,
   product_name: '활전갱이',
   customer_name: '시험횟집',
@@ -52,9 +53,9 @@ test('every row becomes a record, also when its order was cancelled or deleted',
   ];
   const names = { product: '활전갱이', customer: '시험횟집' };
   assert.deepEqual(recordsFromRows(rows), [
-    { id: 'r1', itemId: 'a', ...names, grams: 1870, boxNo: 2, manual: true, pieces: null, closes: false, at: AT, edited: false },
-    { id: 'r3', itemId: '', ...names, grams: 800, boxNo: 1, manual: false, pieces: null, closes: false, at: AT, edited: false },
-    { id: 'r5', itemId: 'b', ...names, grams: 3240, boxNo: 0, manual: true, pieces: 12, closes: true, at: AT, edited: false },
+    { id: 'r1', itemId: 'a', ...names, grams: 1870, boxNo: 2, manual: true, pieces: null, fish: null, closes: false, at: AT, edited: false },
+    { id: 'r3', itemId: '', ...names, grams: 800, boxNo: 1, manual: false, pieces: null, fish: null, closes: false, at: AT, edited: false },
+    { id: 'r5', itemId: 'b', ...names, grams: 3240, boxNo: 0, manual: true, pieces: 12, fish: null, closes: true, at: AT, edited: false },
   ]);
 });
 

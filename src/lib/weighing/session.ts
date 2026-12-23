@@ -12,6 +12,7 @@ export interface WeighRecord {
   boxNo: number; // 담은 박스 번호(모르면 0)
   manual: boolean; // 저울 값이 아니라 손으로 넣은 무게
   pieces: number | null; // 바구니째 잰 g 주문의 마리 수. 한 마리씩·미 단위 주문은 null(건수가 마리 수)
+  fish: number | null; // 마리 수 주문을 잴 때 이 무게에 든 마리 수. 무게 주문과 옛 기록은 null
   closes: boolean; // 이 기록으로 그 고객 줄을 끝냈다(g 주문)
   at: number; // 담은 시각(ms)
   edited: boolean; // 옮기거나 맞바꾼 적이 있다("수정됨")
@@ -85,9 +86,16 @@ export const savesOf = (records: WeighRecord[], itemId: string): number => recor
 // 이 줄을 재야 하는 횟수. 박스가 둘이면 두 번 올린다.
 export const needOf = (line: WeighLine): number => Math.max(1, line.boxes.length);
 
-// 미 단위 줄은 박스 수만큼 담으면 끝나고, g 주문 줄은 사람이 "끝났어요"를 눌러 닫아야 끝난다(담은 무게가 주문과 같아도 마리를 더 담을 수 있다).
+// 마리 수 주문에 지금까지 담은 마리 수. 잴 때 마리 수를 적지 않은 옛 기록은 주문을 박스 수로 나눈 만큼으로 본다.
+export const weighedFish = (line: WeighLine, records: WeighRecord[]): number =>
+  records.filter((r) => r.itemId === line.itemId).reduce((sum, r) => sum + (r.fish ?? fishPerWeighing(line)), 0);
+
+// 마리 수 주문은 주문한 마리 수를 다 담으면 끝난다(끝난 뒤 주문이 늘면 다시 열린다).
+// g 주문은 사람이 "끝났어요"를 눌러 닫아야 끝난다(담은 무게가 주문과 같아도 마리를 더 담을 수 있다). 물량이 모자라 줄인 줄은 그만큼 담으면 끝난다.
 export const isLineDone = (line: WeighLine, records: WeighRecord[]): boolean =>
-  line.unit === 'kg' ? records.some((r) => r.itemId === line.itemId && r.closes) : savesOf(records, line.itemId) >= needOf(line);
+  line.unit === 'kg'
+    ? records.some((r) => r.itemId === line.itemId && r.closes) || (line.ordered !== undefined && gTotalG(records, line.itemId) >= gGoalG(line))
+    : weighedFish(line, records) >= line.quantity - 0.001;
 
 export const openLines = (tile: ProductTile, records: WeighRecord[]): WeighLine[] => tile.lines.filter((l) => !isLineDone(l, records));
 
@@ -101,6 +109,11 @@ export function boxNoOf(line: WeighLine, records: WeighRecord[]): number | null 
 
 // 한 번 올릴 때 들어가는 마리 수(미 단위). 마리 수를 박스 수로 나눈다.
 export const fishPerWeighing = (line: WeighLine): number => line.quantity / needOf(line);
+// 이번에 올릴 마리 수: 남은 마리 수를 남은 박스 수로 나눈다.
+export const fishNow = (line: WeighLine, records: WeighRecord[]): number => {
+  const left = line.quantity - weighedFish(line, records);
+  return left > 0.001 ? left / Math.max(1, needOf(line) - savesOf(records, line.itemId)) : fishPerWeighing(line);
+};
 
 // 상품에 남은 양: 마리 수 주문은 마리(mi), 무게 주문은 g. 둘은 합칠 수 없어서 따로 센다.
 export interface Left {
@@ -112,7 +125,7 @@ export function leftOf(tile: ProductTile, records: WeighRecord[]): Left {
   for (const line of tile.lines) {
     if (isLineDone(line, records)) continue;
     if (line.unit === 'kg') left.g += Math.max(0, gGoalG(line) - gTotalG(records, line.itemId));
-    else left.mi += (line.quantity * (needOf(line) - savesOf(records, line.itemId))) / needOf(line);
+    else left.mi += line.quantity - weighedFish(line, records);
   }
   return { mi: Math.round(left.mi * 10) / 10, g: Math.round(left.g) };
 }
@@ -161,9 +174,9 @@ export interface FitResult {
   diffG: number; // 안 맞을 때 요구 범위에서 벗어난 만큼(g)
 }
 
-// 올린 무게(g)를 이 줄 한 번분의 마리 수로 나눠 마리당 평균을 구하고 요구 크기와 견준다.
-export function fitOf(line: WeighLine, totalG: number): FitResult {
-  const avgG = Math.round(totalG / fishPerWeighing(line));
+// 올린 무게(g)를 거기 든 마리 수(fish)로 나눠 마리당 평균을 구하고 요구 크기와 견준다.
+export function fitOf(line: WeighLine, totalG: number, fish: number = fishPerWeighing(line)): FitResult {
+  const avgG = Math.round(totalG / fish);
   const { minG, maxG } = line.size ?? { minG: null, maxG: null };
   if (minG != null && avgG < minG) return { fit: 'bad', avgG, diffG: minG - avgG };
   if (maxG != null && avgG > maxG) return { fit: 'bad', avgG, diffG: avgG - maxG };
@@ -177,9 +190,9 @@ export interface RankedLine extends FitResult {
 const FIT_RANK: Record<Fit, number> = { ok: 0, free: 1, bad: 2 };
 
 // 넣을 고객 추천 순서: 요구에 맞는 줄 → 요구 없는 줄 → 안 맞는 줄(덜 벗어난 순). 같으면 주문 순서대로.
-export function rankLines(open: WeighLine[], totalG: number): RankedLine[] {
+export function rankLines(open: WeighLine[], totalG: number, records: WeighRecord[]): RankedLine[] {
   return open
-    .map((line, index) => ({ index, ranked: { line, ...fitOf(line, totalG) } }))
+    .map((line, index) => ({ index, ranked: { line, ...fitOf(line, totalG, fishNow(line, records)) } }))
     .sort((a, b) => FIT_RANK[a.ranked.fit] - FIT_RANK[b.ranked.fit] || a.ranked.diffG - b.ranked.diffG || a.index - b.index)
     .map((entry) => entry.ranked);
 }

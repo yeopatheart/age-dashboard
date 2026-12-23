@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProductTile, WeighLine } from './weighing/lines.ts';
 import { fakeWeightG } from './weighing/fake-weight.ts';
-import { boxNoOf, customersLeft, dropRecord, fitGroups, fitOf, G_TOLERANCE, gPieces, gRangeText, gStatusOf, gTotalG, groupRecords, isLineDone, isTileDone, leftOf, moveRecord, progressPct, rankLines, sizeText, kgText, swapRecords, type WeighRecord } from './weighing/session.ts';
+import { boxNoOf, customersLeft, dropRecord, fishNow, fitGroups, fitOf, G_TOLERANCE, gPieces, gRangeText, gStatusOf, gTotalG, groupRecords, isLineDone, isTileDone, leftOf, moveRecord, progressPct, rankLines, sizeText, kgText, swapRecords, type WeighRecord } from './weighing/session.ts';
 
 function line(id: string, dailyId: string, quantity: number, boxes: number[], size: WeighLine['size'] = null): WeighLine {
   return { itemId: id, dailyId, customer: dailyId, product: '활전갱이', unit: 'mi', quantity, boxes, size };
@@ -11,10 +11,10 @@ function tile(lines: WeighLine[]): ProductTile {
   return { key: '활전갱이', name: '활전갱이', lines };
 }
 function rec(itemId: string, id = '1'): WeighRecord {
-  return { id, itemId, product: '활전갱이', customer: itemId, grams: 1000, boxNo: 1, manual: false, pieces: null, closes: false, at: 0, edited: false };
+  return { id, itemId, product: '활전갱이', customer: itemId, grams: 1000, boxNo: 1, manual: false, pieces: null, fish: null, closes: false, at: 0, edited: false };
 }
 function gRec(itemId: string, id: string, grams: number, pieces: number | null = null, closes = false): WeighRecord {
-  return { id, itemId, product: '활전갱이', customer: itemId, grams, boxNo: 0, manual: true, pieces, closes, at: 0, edited: false };
+  return { id, itemId, product: '활전갱이', customer: itemId, grams, boxNo: 0, manual: true, pieces, fish: null, closes, at: 0, edited: false };
 }
 
 test('left quantity and progress follow saved weighings', () => {
@@ -69,7 +69,7 @@ test('rankLines puts fitting lines first, then free, then the least off', () => 
   const free = line('free', 'B', 10, [1]);
   const nearBad = line('near', 'C', 10, [1], { minG: 330, maxG: 360 }); // 320g → 10 벗어남
   const farBad = line('far', 'D', 10, [1], { minG: 400, maxG: 450 }); // 320g → 80 벗어남
-  const order = rankLines([farBad, nearBad, free, ok], 3200).map((r) => r.line.itemId);
+  const order = rankLines([farBad, nearBad, free, ok], 3200, []).map((r) => r.line.itemId);
   assert.deepEqual(order, ['ok', 'free', 'near', 'far']);
 });
 
@@ -196,4 +196,15 @@ test('one product with both kinds of orders is one tile, and is done only when b
   assert.equal(isTileDone(t, [rec('a')]), false);
   assert.equal(isTileDone(t, [rec('a'), gRec('k', '2', 3000, null, true)]), true);
   assert.equal(customersLeft(t, [rec('a')]), 1);
+});
+
+test('a finished piece-count line opens again for only the fish that were added', () => {
+  const weighed = { ...rec('a'), fish: 3 };
+  const five = line('a', 'A', 5, [1]);
+  assert.equal(isLineDone(line('a', 'A', 3, [1]), [weighed]), true);
+  assert.equal(isLineDone(five, [weighed]), false);
+  assert.deepEqual(leftOf(tile([five]), [weighed]), { mi: 2, g: 0 });
+  assert.equal(fishNow(five, [weighed]), 2);
+  assert.equal(isLineDone(line('a', 'A', 2, [1]), [weighed]), true); // 주문이 줄면 끝난 채로 둔다
+  assert.equal(isLineDone(line('a', 'A', 3, [1, 2]), [weighed]), true); // 다 담은 뒤 박스가 나뉘어도 다시 열지 않는다
 });

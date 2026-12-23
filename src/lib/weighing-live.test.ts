@@ -5,7 +5,7 @@ import type { WeighLine } from './weighing/lines.ts';
 import type { WeighRecord } from './weighing/session.ts';
 
 const line = (itemId: string, quantity = 1, unit: WeighLine['unit'] = 'mi'): WeighLine => ({ itemId, dailyId: `d-${itemId}`, customer: itemId, product: '활전갱이', unit, quantity, boxes: [1], size: null });
-const rec = (id: string, itemId: string, grams = 500): WeighRecord => ({ id, itemId, product: '활전갱이', customer: itemId, grams, boxNo: 1, manual: false, pieces: null, closes: false, at: 0, edited: false });
+const rec = (id: string, itemId: string, grams = 500): WeighRecord => ({ id, itemId, product: '활전갱이', customer: itemId, grams, boxNo: 1, manual: false, pieces: null, fish: null, closes: false, at: 0, edited: false });
 const none = new Set<string>();
 
 test('diffLines: 추가·취소·수량과 단위 변경을 가려낸다', () => {
