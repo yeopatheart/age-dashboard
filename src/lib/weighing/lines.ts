@@ -35,9 +35,31 @@ export interface WeighLine {
 export interface WeighDay {
   lines: WeighLine[];
   undecided: Record<string, number>; // 수량 미정인 상품 → 고객 수(주문 목록의 "미정"). 수량이 정해지면 lines로 옮겨 온다
-  others: { product: string; unit: string; quantity: number }[]; // 저울에 올리지 않는 단위(팩·개)의 주문 합계. 오늘 마감에서 확인만 한다
+  others: { product: string; unit: string; quantity: number }[]; // 저울에 올리지 않는 주문의 합계(팩·개 단위, 상품 관리에서 중량 측정을 끈 상품). 오늘 마감에서 확인만 한다
   dailyIds: string[];
   itemIds: string[];
+}
+
+// 상품 관리에서 중량 측정을 끈 상품(off)을 재는 목록에서 빼고 합계로만 남긴다.
+// 이미 잰 기록이 있는 상품(weighed)은 끄더라도 그날은 그대로 둔다: 담은 기록이 "남은 것"으로 잘못 보이지 않게.
+export function hideUnweighed(day: WeighDay, off: Iterable<string>, weighed: Iterable<string>): WeighDay {
+  const keep = new Set(weighed);
+  const hidden = new Set([...off].map((name) => name.trim()).filter((name) => !keep.has(name)));
+  if (hidden.size === 0) return day;
+  const others = new Map(day.others.map((o) => [`${o.product}|${o.unit}`, o]));
+  for (const line of day.lines) {
+    const product = line.product.trim();
+    if (!hidden.has(product)) continue;
+    const unit = line.unit === 'kg' ? 'kg' : '미';
+    const key = `${product}|${unit}`;
+    others.set(key, { product, unit, quantity: (others.get(key)?.quantity ?? 0) + line.quantity });
+  }
+  return {
+    ...day,
+    lines: day.lines.filter((l) => !hidden.has(l.product.trim())),
+    undecided: Object.fromEntries(Object.entries(day.undecided).filter(([name]) => !hidden.has(name))),
+    others: [...others.values()].sort((a, b) => a.product.localeCompare(b.product, 'ko')),
+  };
 }
 
 // 마리당 요구 무게 범위(g). 한쪽만 있으면(이상·이하) 다른 쪽은 null이다.

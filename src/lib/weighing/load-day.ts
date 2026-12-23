@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/types/database';
 import { rowsOrMissing, valueOrMissing } from '@/lib/supabase/missing-table';
-import type { WeighDay } from './lines';
+import { hideUnweighed, type WeighDay } from './lines';
 import { loadWeighLines } from './load-lines';
-import { loadShortages, loadWeighings } from './load-weighings';
+import { loadShortages, loadUnweighed, loadWeighings } from './load-weighings';
 import type { LabelJob } from './print-queue';
 import type { WeighRecord } from './session';
 import type { Shortages } from './shortage';
@@ -19,10 +19,13 @@ export interface PadDay {
 }
 
 export async function loadPadDay(supabase: SupabaseClient<Database>, orderDate: string): Promise<PadDay> {
-  const [day, saved, shortages] = await Promise.all([
+  const [allOrders, saved, shortages, unweighed] = await Promise.all([
     loadWeighLines(supabase, orderDate),
     rowsOrMissing(loadWeighings(supabase, orderDate)),
     valueOrMissing(loadShortages(supabase, orderDate)),
+    valueOrMissing(loadUnweighed(supabase)),
   ]);
-  return { day, records: recordsFromRows(saved.rows), unprinted: unprintedJobs(saved.rows, new Set(day.lines.map((l) => l.itemId))), shortages: shortages.value ?? {}, missing: saved.missing ?? shortages.missing };
+  const records = recordsFromRows(saved.rows);
+  const day = hideUnweighed(allOrders, unweighed.value ?? [], records.map((r) => r.product));
+  return { day, records, unprinted: unprintedJobs(saved.rows, new Set(day.lines.map((l) => l.itemId))), shortages: shortages.value ?? {}, missing: saved.missing ?? shortages.missing };
 }

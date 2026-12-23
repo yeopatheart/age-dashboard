@@ -49,12 +49,13 @@ function markIfBoth(id: string, printed: Set<string>, saved: Set<string>) {
 
 // 계량대 패드 본체. 오늘 주문에서 저울로 재거나 직접 입력한 무게는 담는 순간 서버에 저장하고(되돌리기도 서버에 반영), 가짜 저울 무게와 지난 날짜는 이 화면 안에서만 들고 있다.
 // 저장은 뒤에서 순서대로 보낸다: 화면은 기다리지 않고, 실패한 건은 "저장 안 됨" 띠에 남겨 다시 저장할 수 있다.
-export function WeighingClient({ initialDay, initialMethods, labelSettings, mode, orderDate, exitHref, settingsHref }: {
+export function WeighingClient({ initialDay, initialMethods, labelSettings, mode, orderDate, showTools, exitHref, settingsHref }: {
   initialDay: PadDay; // 화면을 열 때 받은 주문과 기록. 그 뒤로는 바뀔 때마다 따로 받는다
   initialMethods: Record<string, WeighMethod>; // 상품마다 정해 둔 g 주문 계량 방식
   labelSettings: WeighLabelSettings;
   mode: 'live' | 'past' | 'missing';
   orderDate: string; // 보고 있는 주문 날짜(YYYY-MM-DD)
+  showTools: boolean; // 시험 도구(가짜 저울)는 관리자에게만 보인다
   exitHref: string | null; // "나가기"가 가는 메뉴. 열 수 있는 메뉴가 계량뿐인 계정은 null이라 버튼이 안 보인다
   settingsHref: string | null;
 }) {
@@ -996,7 +997,7 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
             <div className="flex w-[900px] flex-col gap-6 rounded-[28px] bg-white p-8">
               <div className="break-keep text-[40px] font-black leading-tight text-[#991b1b]">{names.get(aim ?? '') ?? '담던 고객'} 주문이 빠졌어요</div>
               <div className="break-keep text-[28px] leading-snug text-slate-700">
-                취소됐거나 다른 기기에서 끝낸 주문이에요. 저울의 생선은 아직 담지 않았어요.
+                취소됐거나, 다른 기기에서 끝냈거나, 중량 측정을 끈 상품이에요. 저울의 생선은 아직 담지 않았어요.
                 {open.length > 0 && (
                   <>
                     <br />
@@ -1014,18 +1015,20 @@ export function WeighingClient({ initialDay, initialMethods, labelSettings, mode
         {helpOpen && <HelpSheet onClose={() => setHelpOpen(false)} />}
       </PadStage>
       </PadModeContext.Provider>
-      <PadTools
-        realScale={realOn}
-        fakeOn={fakeOn}
-        hasTile={!!tile && (screen.name === 'wait' || screen.name === 'gram')}
-        undoSeconds={undoSeconds}
-        onUndoSeconds={setUndoSeconds}
-        onPut={putFish}
-        onZero={() => fake.put(12)}
-        onTakeOff={takeOff}
-        onToggleScale={() => fake.setConnected(!fake.connected)}
-        onReset={reset}
-      />
+      {showTools && (
+        <PadTools
+          realScale={realOn}
+          fakeOn={fakeOn}
+          hasTile={!!tile && (screen.name === 'wait' || screen.name === 'gram')}
+          undoSeconds={undoSeconds}
+          onUndoSeconds={setUndoSeconds}
+          onPut={putFish}
+          onZero={() => fake.put(12)}
+          onTakeOff={takeOff}
+          onToggleScale={() => fake.setConnected(!fake.connected)}
+          onReset={reset}
+        />
+      )}
     </PadSettingsContext.Provider>
   );
 }

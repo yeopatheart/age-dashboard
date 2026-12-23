@@ -224,7 +224,7 @@ export function WeighLabelSettingsView({ initial, tabs }: { initial: WeighLabelS
             </p>
           </section>
           <p className="ak-muted wl-hint">
-            패드의 라벨 자동 출력은 다음 업데이트부터 이 설정을 씁니다. 지금은 <Link href="/weighing/device-test">계량 &gt; 프린터 시험</Link> 페이지의 시험 출력에 반영됩니다.
+            저장하면 계량 화면에서 나오는 라벨에 적용됩니다(열어 둔 계량 화면은 새로고침해야 합니다). 모양은 <Link href="/weighing/device-test">계량 &gt; 프린터·저울 시험</Link>에서 미리 뽑아 볼 수 있습니다.
           </p>
         </aside>
       </div>

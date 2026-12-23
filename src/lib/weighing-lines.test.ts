@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupTiles, orderTiles, paginate, weighUnitOf, type WeighLine, type WeighUnit } from './weighing/lines.ts';
+import { groupTiles, hideUnweighed, orderTiles, paginate, weighUnitOf, type WeighLine, type WeighUnit } from './weighing/lines.ts';
 
 let seq = 0;
 function line(product: string, unit: WeighUnit, dailyId: string, quantity = 1): WeighLine {
@@ -38,4 +38,20 @@ test('paginate splits into pages and rejects a bad size', () => {
   assert.deepEqual(pages.map((p) => p.length), [24, 24, 1]);
   assert.deepEqual(paginate([], 24), []);
   assert.throws(() => paginate([1], 0));
+});
+
+test('hideUnweighed: products switched off leave the pad but stay in the totals, unless they were already weighed today', () => {
+  const day = {
+    lines: [line('활전갱이', 'mi', 'a', 3), line(' 멍게 ', 'kg', 'a', 2), line('멍게', 'kg', 'b', 1.5), line('참돔', 'mi', 'b', 2)],
+    undecided: { 멍게: 1, 활문어: 2 },
+    others: [{ product: '멍게', unit: '팩', quantity: 4 }],
+    dailyIds: ['a', 'b'],
+    itemIds: ['x'],
+  };
+  const next = hideUnweighed(day, ['멍게', '참돔', '주문에 없는 상품'], ['참돔']);
+  assert.deepEqual(next.lines.map((l) => l.product), ['활전갱이', '참돔']);
+  assert.deepEqual(next.undecided, { 활문어: 2 });
+  assert.deepEqual(next.others, [{ product: '멍게', unit: '팩', quantity: 4 }, { product: '멍게', unit: 'kg', quantity: 3.5 }]);
+  assert.deepEqual(next.itemIds, ['x']); // 실시간 신호는 끈 상품의 주문에도 반응한다
+  assert.equal(hideUnweighed(day, [], []), day);
 });

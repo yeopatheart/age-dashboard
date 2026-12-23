@@ -42,3 +42,10 @@ export async function loadShortages(supabase: unknown, orderDate: string): Promi
   );
   return Object.fromEntries(rows.map((r) => [r.order_item_id, r.allowed]));
 }
+
+// 상품 관리에서 중량 측정을 끈 상품 이름. 상품 목록에 없는 이름은 재는 상품으로 본다(말없이 빠지지 않게).
+export async function loadUnweighed(supabase: unknown): Promise<string[]> {
+  const db = supabase as SupabaseClient;
+  const rows = await fetchAll<{ name: string }>((from, to) => db.from('products').select('name').eq('needs_weighing', false).order('id').range(from, to), '중량 측정 설정 조회 실패: ');
+  return rows.map((r) => r.name);
+}
