@@ -56,7 +56,7 @@ test('rows become records and rows of unknown items are dropped', () => {
   ]);
 });
 
-test('only manual weights of today are saved', () => {
+test('only real weights (scale or typed) of today are saved', () => {
   assert.equal(shouldPersist(true, true), true);
   assert.equal(shouldPersist(true, false), false); // 가짜 저울 값
   assert.equal(shouldPersist(false, true), false); // 지난 날짜·표 없음 = 연습
