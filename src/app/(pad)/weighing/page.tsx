@@ -27,5 +27,5 @@ export default async function WeighingPage({ searchParams }: { searchParams: Pro
   ]);
   const mode = padDay.missing || methodResult.missing ? 'missing' : orderDate === today ? 'live' : 'past';
   // 머리줄의 설정 버튼은 "라벨 설정" 메뉴를 볼 수 있는 계정에만 보인다(계량대 전용 계정은 누르면 되돌아오므로 숨긴다).
-  return <WeighingPad loadedAt={new Date().getTime()} initialDay={padDay} initialMethods={methodResult.value ?? {}} labelSettings={labelSettings} mode={mode} orderDate={orderDate} exitHref={firstAllowedHref(access, 'weighing')} settingsHref={can(access, 'labels:view') ? '/labels' : null} />;
+  return <WeighingPad loadedAt={new Date().getTime()} initialDay={padDay} initialMethods={methodResult.value ?? {}} labelSettings={labelSettings} mode={mode} orderDate={orderDate} showTools={access.isMaster} exitHref={firstAllowedHref(access, 'weighing')} settingsHref={can(access, 'labels:view') ? '/labels' : null} />;
 }

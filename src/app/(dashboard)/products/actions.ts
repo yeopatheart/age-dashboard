@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { mapChunks } from '@/lib/supabase/fetch-all';
 import { createClient } from '@/lib/supabase/server';
 import { colorComboKey, isHueKey, pickUnusedColor } from '@/lib/color-palette';
 import { requirePermission } from '@/lib/permissions/access';
@@ -87,6 +88,20 @@ export async function setProductMulbong(ids: string[], needsMulbong: boolean): P
   if (error) return { error: error.message };
   revalidate();
   return { error: null };
+}
+
+// 계량 화면에서 중량을 잴 상품인지. 끄면 그 상품은 계량 화면에 나오지 않는다. 한 개 또는 여러 개에 한 번에 적용한다.
+export async function setProductWeighing(ids: string[], needsWeighing: boolean): Promise<{ error: string | null }> {
+  await requirePermission('products:edit');
+  if (ids.length === 0) return { error: null };
+  const supabase = await createClient();
+  // 처음에는 수백 개를 한 번에 끌 수 있다. id가 주소에 실려 가므로 나눠 보낸다.
+  const errors = await mapChunks(ids, 100, async (chunk) => {
+    const { error } = await supabase.from('products').update({ needs_weighing: needsWeighing }).in('id', chunk);
+    return error ? [error.message] : [];
+  });
+  revalidate();
+  return { error: errors[0] ?? null };
 }
 
 // 상품명 수정. 주문은 상품 이름 문자열로 저장돼 있어서(상품 색·품목별 수량·리포트가 모두 이름으로 연결된다) 과거

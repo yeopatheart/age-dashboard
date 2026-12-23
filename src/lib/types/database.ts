@@ -109,6 +109,8 @@ type Product = {
   created_via: CreatedVia;
   // 물봉(산소) 포장이 필요한 상품 — 포장 추천 때 물봉용 박스에 담는다.
   needs_mulbong: boolean;
+  // 계량 화면에서 중량을 재는 상품. 끄면 계량 화면에 나오지 않는다.
+  needs_weighing: boolean;
 };
 
 type OrderDayCounter = {
@@ -551,6 +553,7 @@ export type Database = {
           border_color?: string | null;
           created_via?: CreatedVia;
           needs_mulbong?: boolean;
+          needs_weighing?: boolean;
         }
       >;
       order_day_counters: TableDef<

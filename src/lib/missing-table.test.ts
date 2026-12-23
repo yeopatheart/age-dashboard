@@ -43,3 +43,8 @@ test('weigh_shortages 표나 weighings.fish_count 열이 없으면(0087 미적�
   assert.equal(missingTable("Could not find the table 'public.weigh_shortages' in the schema cache"), 'weigh_shortages');
   assert.deepEqual(migrationsFor(['weigh_shortages']), ['0087_weighing_shortage.sql']);
 });
+
+test('products.needs_weighing 열이 없으면(0088 미적용) 마이그레이션 0088 안내로 본다', () => {
+  assert.equal(missingTable('column products.needs_weighing does not exist'), 'product_weighing');
+  assert.deepEqual(migrationsFor(['product_weighing']), ['0088_product_weighing.sql']);
+});

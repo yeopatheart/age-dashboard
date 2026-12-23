@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useRef, useState } from 'react';
 import { Plus, Store, Tag, Trash2, Wand2, X } from 'lucide-react';
-import { createProduct, renameProduct, setProductColors, setProductMulbong, setProductsSupplier, autoAssignProductColors, deleteProducts } from './actions';
+import { createProduct, renameProduct, setProductColors, setProductMulbong, setProductsSupplier, setProductWeighing, autoAssignProductColors, deleteProducts } from './actions';
 import { SupplierPanel, type Supplier } from './supplier-panel';
 import { MigrationNotice } from '@/components/migration-notice';
 import { ColorPicker } from '@/components/color-picker';
@@ -38,12 +38,14 @@ export function ProductsClient({
   links,
   suppliersReady,
   missingMigrations,
+  unweighedIds,
 }: {
   products: Product[];
   suppliers: Supplier[];
   links: { product_id: string; supplier_id: string }[];
   suppliersReady: boolean; // false면 매입처 테이블(마이그레이션 0042)이 아직 없다: 매입처 기능만 끄고 안내를 보여 준다
   missingMigrations: string[];
+  unweighedIds: string[] | null; // 중량 측정을 끈 상품. null이면 마이그레이션 0088 전이라 이 설정을 숨긴다
 }) {
   const can = useCan();
   const canEdit = can('products:edit');
@@ -52,6 +54,8 @@ export function ProductsClient({
   const [viaFilter, setViaFilter] = useState('all');
   const [colorFilter, setColorFilter] = useState('all');
   const [mulbongFilter, setMulbongFilter] = useState('all');
+  const [weighFilter, setWeighFilter] = useState('all');
+  const [localWeighing, setLocalWeighing] = useState<Record<string, boolean>>({}); // 누르는 즉시 보이는 값
   const [supplierFilter, setSupplierFilter] = useState('all');
   const [bulkSupplierId, setBulkSupplierId] = useState('');
   const [addSupplierId, setAddSupplierId] = useState('');
@@ -76,6 +80,9 @@ export function ProductsClient({
     const withColor = l ? { ...p, fill_color: l.fill, border_color: l.border } : p;
     return p.id in localMulbong ? { ...withColor, needs_mulbong: localMulbong[p.id] } : withColor;
   };
+  const weighingReady = unweighedIds !== null;
+  const unweighed = useMemo(() => new Set(unweighedIds ?? []), [unweighedIds]);
+  const isWeighed = (id: string): boolean => localWeighing[id] ?? !unweighed.has(id);
   const hasColor = (p: Product) => !!(p.fill_color || p.border_color);
   // 상품 → 매입처 id 목록, 매입처 id → 이름·연결된 상품 수
   const supplierName = useMemo(() => new Map(suppliers.map((s) => [s.id, s.name])), [suppliers]);
@@ -98,13 +105,14 @@ export function ProductsClient({
       .filter((p) => (viaFilter === 'all' ? true : p.created_via === viaFilter))
       .filter((p) => (colorFilter === 'all' ? true : colorFilter === 'none' ? !hasColor(p) : hasColor(p)))
       .filter((p) => (mulbongFilter === 'all' ? true : mulbongFilter === 'yes' ? p.needs_mulbong : !p.needs_mulbong))
+      .filter((p) => (weighFilter === 'all' ? true : (weighFilter === 'yes') === isWeighed(p.id)))
       .filter((p) => {
         if (supplierFilter === 'all') return true;
         const ids = suppliersOfProduct.get(p.id) ?? [];
         return supplierFilter === 'none' ? ids.length === 0 : ids.includes(supplierFilter);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [products, local, localMulbong, search, viaFilter, colorFilter, mulbongFilter, supplierFilter, suppliersOfProduct]);
+  }, [products, local, localMulbong, localWeighing, unweighed, search, viaFilter, colorFilter, mulbongFilter, weighFilter, supplierFilter, suppliersOfProduct]);
   const open = openId ? products.map(view).find((p) => p.id === openId) ?? null : null;
 
   const run = async (fn: () => Promise<{ error: string | null }>, okNotice?: string) => {
@@ -148,6 +156,15 @@ export function ProductsClient({
   const handleMulbong = async (ids: string[], value: boolean) => {
     setLocalMulbong((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, value])) }));
     await setProductMulbong(ids, value);
+  };
+  const handleWeighing = async (ids: string[], value: boolean) => {
+    setError(null);
+    setLocalWeighing((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, value])) }));
+    // 인터넷이 끊기면 호출 자체가 실패한다. 저장되지 않았는데 꺼진 것처럼 보이지 않게 같이 처리한다.
+    const result = await setProductWeighing(ids, value).catch(() => ({ error: '인터넷 연결을 확인하고 다시 눌러 주세요.' }));
+    if (!result.error) return;
+    setLocalWeighing((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id)))); // 서버에 저장된 값으로 돌아간다
+    setError(`중량 측정 설정을 저장하지 못했습니다: ${result.error}`);
   };
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -217,6 +234,11 @@ export function ProductsClient({
       render: (p) => <Toggle checked={p.needs_mulbong} onChange={(v) => handleMulbong([p.id], v)} label={`${p.name} 물봉 포장`} disabled={!canEdit} />,
     },
     {
+      key: 'weighing',
+      label: '중량 측정',
+      render: (p) => <Toggle checked={isWeighed(p.id)} onChange={(v) => handleWeighing([p.id], v)} label={`${p.name} 중량 측정`} disabled={!canEdit} />,
+    },
+    {
       key: 'suppliers',
       label: '매입처',
       render: (p) => {
@@ -232,12 +254,13 @@ export function ProductsClient({
     },
     { key: 'via', label: '등록', render: (p) => <ViaTag via={p.created_via} date={p.created_at} /> },
   ];
-  const columns = suppliersReady ? allColumns : allColumns.filter((c) => c.key !== 'suppliers');
+  const columns = allColumns.filter((c) => (c.key !== 'suppliers' || suppliersReady) && (c.key !== 'weighing' || weighingReady));
 
   return (
     <div className="ak-page">
       <AdminHeader icon={<Tag size={20} />} title="상품 관리" sub="상품마다 '품목별 수량' 칩의 안쪽색과 테두리색을 정합니다. 주문 입력에서 처음 나온 상품은 겹치지 않는 색으로 자동 등록됩니다." />
 
+      {!weighingReady && <MigrationNotice feature="중량 측정 설정" migrations={['0088_product_weighing.sql']} />}
       {!suppliersReady && <MigrationNotice feature="매입처 기능" migrations={missingMigrations} />}
 
       <div className="ak-toolbar">
@@ -252,6 +275,13 @@ export function ProductsClient({
           onChange={setMulbongFilter}
           options={[{ value: 'all', label: '물봉: 전체' }, { value: 'yes', label: '물봉 포장 필요' }, { value: 'no', label: '불필요' }]}
         />
+        {weighingReady && (
+          <FilterSelect
+            value={weighFilter}
+            onChange={setWeighFilter}
+            options={[{ value: 'all', label: '중량 측정: 전체' }, { value: 'yes', label: '측정함' }, { value: 'no', label: '측정 안 함' }]}
+          />
+        )}
         {suppliersReady && (
           <FilterSelect
             value={supplierFilter}
@@ -294,6 +324,12 @@ export function ProductsClient({
             <button className="ak-btn ak-btn-primary" onClick={applyBulk} disabled={busy}>선택한 상품에 색 적용</button>
             <button className="ak-btn" onClick={() => handleMulbong(selectedIds, true)} disabled={busy}>물봉 포장 지정</button>
             <button className="ak-btn" onClick={() => handleMulbong(selectedIds, false)} disabled={busy}>물봉 해제</button>
+            {weighingReady && (
+              <>
+                <button className="ak-btn" onClick={() => handleWeighing(selectedIds, true)} disabled={busy}>중량 측정 켜기</button>
+                <button className="ak-btn" onClick={() => handleWeighing(selectedIds, false)} disabled={busy}>중량 측정 끄기</button>
+              </>
+            )}
             {suppliersReady && (
               <>
               <select className="ak-select" value={bulkSupplierId} onChange={(e) => setBulkSupplierId(e.target.value)} title="선택한 상품에 추가·제거할 매입처">
@@ -402,6 +438,15 @@ export function ProductsClient({
             </span>
             <Toggle checked={open.needs_mulbong} onChange={(v) => handleMulbong([open.id], v)} label="물봉 포장 필요" disabled={!canEdit} />
           </div>
+          {weighingReady && (
+            <div className="ak-setting">
+              <span>
+                중량 측정
+                <small>끄면 이 상품은 계량 화면에 나오지 않습니다. 오늘 이미 잰 기록이 있으면 오늘까지는 보입니다</small>
+              </span>
+              <Toggle checked={isWeighed(open.id)} onChange={(v) => handleWeighing([open.id], v)} label="중량 측정" disabled={!canEdit} />
+            </div>
+          )}
           {suppliersReady && (
             <div className="ak-field">
               <span className="ak-field-label">매입처</span>
