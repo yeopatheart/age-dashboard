@@ -151,6 +151,19 @@ export function PadBody({ children, className = '' }: { children: ReactNode; cla
   return <div className={`absolute inset-x-0 bottom-0 top-[72px] p-7 ${className}`}>{children}</div>;
 }
 
+// 왼쪽 아래에 쌓이는 알림 띠: 할 일 한 문장과 버튼 하나. 누를 때까지 남아 있다.
+export function Notice({ tone, button, onClick, children }: { tone: 'red' | 'amber'; button: string; onClick: () => void; children: ReactNode }) {
+  const red = tone === 'red';
+  return (
+    <div className={`flex items-center gap-4 rounded-2xl py-3 pl-6 pr-3 text-[26px] font-bold leading-snug text-white ${red ? 'bg-[#991b1b]' : 'bg-[#92400e]'}`}>
+      <span className="break-keep">{children}</span>
+      <button type="button" onClick={onClick} className={`flex h-[60px] flex-none items-center whitespace-nowrap rounded-xl bg-white px-6 pb-[.1em] text-[26px] font-black leading-none ${red ? 'text-[#991b1b]' : 'text-[#92400e]'}`}>
+        {button}
+      </button>
+    </div>
+  );
+}
+
 export function HelpSheet({ onClose }: { onClose: () => void }) {
   const modeLabel = useContext(PadModeContext);
   const rows: [string, string][] = [

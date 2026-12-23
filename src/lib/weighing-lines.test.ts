@@ -8,7 +8,9 @@ function line(product: string, unit: WeighUnit, dailyId: string, quantity = 1): 
   return { itemId: `i${seq}`, dailyId, customer: dailyId, product, unit, quantity, boxes: [1], size: null };
 }
 
-test('weighUnitOf accepts 미, kg and 키로 only', () => {
+test('weighUnitOf accepts 미 and kg in every spelling the order list allows', () => {
+  assert.equal(weighUnitOf('마리'), 'mi');
+  assert.equal(weighUnitOf('KG'), 'kg');
   assert.equal(weighUnitOf('미'), 'mi');
   assert.equal(weighUnitOf(' kg '), 'kg');
   assert.equal(weighUnitOf('키로'), 'kg');

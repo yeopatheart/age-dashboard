@@ -2,11 +2,10 @@ import type { Metadata } from 'next';
 import { can, firstAllowedHref, requireMenu } from '@/lib/permissions/access';
 import { createClient } from '@/lib/supabase/server';
 import { todayKST } from '@/lib/order-date';
-import { loadWeighLines } from '@/lib/weighing/load-lines';
-import { loadWeighings, loadWeighMethods } from '@/lib/weighing/load-weighings';
-import { recordsFromRows, unprintedJobs } from '@/lib/weighing/store';
+import { loadPadDay } from '@/lib/weighing/load-day';
+import { loadWeighMethods } from '@/lib/weighing/load-weighings';
 import { loadWeighLabel } from '@/lib/weighing/label-settings-server';
-import { rowsOrMissing, valueOrMissing } from '@/lib/supabase/missing-table';
+import { valueOrMissing } from '@/lib/supabase/missing-table';
 import { WeighingPad } from './weighing-pad';
 
 export const metadata: Metadata = { title: '계량' };
@@ -20,17 +19,13 @@ export default async function WeighingPage({ searchParams }: { searchParams: Pro
   const today = todayKST();
   const orderDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today ? date : today;
   const supabase = await createClient();
-  const [access, lines, saved, methodResult, labelSettings] = await Promise.all([
+  const [access, padDay, methodResult, labelSettings] = await Promise.all([
     accessCheck,
-    loadWeighLines(supabase, orderDate),
-    rowsOrMissing(loadWeighings(supabase, orderDate)),
+    loadPadDay(supabase, orderDate),
     valueOrMissing(loadWeighMethods(supabase)),
     loadWeighLabel(supabase),
   ]);
-  const mode = saved.missing || methodResult.missing ? 'missing' : orderDate === today ? 'live' : 'past';
-  const known = new Set(lines.map((l) => l.itemId));
-  const records = recordsFromRows(saved.rows, known);
-  const unprinted = mode === 'live' ? unprintedJobs(saved.rows, known) : []; // 오늘 저장은 했는데 라벨이 안 나간 기록
+  const mode = padDay.missing || methodResult.missing ? 'missing' : orderDate === today ? 'live' : 'past';
   // 머리줄의 설정 버튼은 "라벨 설정" 메뉴를 볼 수 있는 계정에만 보인다(계량대 전용 계정은 누르면 되돌아오므로 숨긴다).
-  return <WeighingPad loadedAt={new Date().getTime()} lines={lines} initialRecords={records} initialMethods={methodResult.value ?? {}} unprinted={unprinted} labelSettings={labelSettings} mode={mode} orderDate={orderDate} exitHref={firstAllowedHref(access, 'weighing')} settingsHref={can(access, 'labels:view') ? '/labels' : null} />;
+  return <WeighingPad loadedAt={new Date().getTime()} initialDay={padDay} initialMethods={methodResult.value ?? {}} labelSettings={labelSettings} mode={mode} orderDate={orderDate} exitHref={firstAllowedHref(access, 'weighing')} settingsHref={can(access, 'labels:view') ? '/labels' : null} />;
 }

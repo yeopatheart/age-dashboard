@@ -11,7 +11,7 @@ export async function loadWeighings(supabase: unknown, orderDate: string): Promi
     (from, to) =>
       db
         .from('weighings')
-        .select('id, order_item_id, grams, box_no, manual, pieces, closes_line, product_name, created_at, label_printed_at, edited_at')
+        .select('id, order_item_id, grams, box_no, manual, pieces, closes_line, product_name, customer_name, created_at, label_printed_at, edited_at')
         .eq('order_date', orderDate)
         .is('voided_at', null)
         .order('created_at')

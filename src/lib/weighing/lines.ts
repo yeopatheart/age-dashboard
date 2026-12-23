@@ -1,12 +1,12 @@
 // 계량대 패드의 상품 고르기: 오늘 주문 줄을 상품 칸으로 묶고, 순서를 정하고, 쪽으로 나눈다.
 // 화면·DB 없이 돌아가는 순수 함수만 둔다(테스트: src/lib/weighing-lines.test.ts).
 
-// 저울에 올리는 단위. '미'는 마리 수 주문, 'kg'은 무게 주문('키로'도 같은 뜻). 팩·개 같은 단위는 저울에 올리지 않는다.
+// 저울에 올리는 단위. '미'는 마리 수 주문('마리'도 같은 뜻), 'kg'은 무게 주문('키로'·'KG'도 같은 뜻). 주문 목록에서 단위를 직접 고치면 여러 표기가 들어올 수 있다. 팩·개 같은 단위는 저울에 올리지 않는다.
 export type WeighUnit = 'mi' | 'kg';
 
 export function weighUnitOf(unit: string): WeighUnit | null {
-  const u = unit.trim();
-  if (u === '미') return 'mi';
+  const u = unit.trim().toLowerCase();
+  if (u === '미' || u === '마리') return 'mi';
   if (u === 'kg' || u === '키로') return 'kg';
   return null;
 }
@@ -28,6 +28,14 @@ export interface WeighLine {
   quantity: number; // 미 단위면 마리 수, kg 단위면 kg
   boxes: number[]; // 이 줄이 들어가는 박스 번호(작은 순). 한 번 올릴 때마다 한 박스씩 채운다. 모르면 빈 배열(재는 횟수는 1번으로 본다)
   size: SizeRange | null; // 마리당 요구 크기. 없으면 제한 없음
+}
+
+// 하루치 계량 대상과, 주문이 바뀌었을 때 이 화면과 관계있는지 가리는 데 쓰는 id들.
+export interface WeighDay {
+  lines: WeighLine[];
+  undecided: Record<string, number>; // 수량 미정인 상품 → 고객 수(주문 목록의 "미정"). 수량이 정해지면 lines로 옮겨 온다
+  dailyIds: string[];
+  itemIds: string[];
 }
 
 // 마리당 요구 무게 범위(g). 한쪽만 있으면(이상·이하) 다른 쪽은 null이다.
