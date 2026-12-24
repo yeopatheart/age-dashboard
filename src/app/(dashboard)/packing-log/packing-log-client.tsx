@@ -15,7 +15,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { CircleDashed, ClipboardList, Link2, Package, PackageCheck, Printer, PrinterCheck, PrinterX, RotateCcw, Trash2, X } from 'lucide-react';
+import { CircleDashed, ClipboardList, Link2, Package, PackageCheck, Printer, PrinterCheck, PrinterX, Trash2, X } from 'lucide-react';
 import type { StoredPlan } from '@/lib/packing/server';
 import type { PackingBoxType as BoxType, PackingBusiness, PackingItem } from '@/lib/packing/types';
 import { summarizeBoxNeeds } from '@/lib/packing/box-needs';
@@ -509,22 +509,17 @@ export function PackingLogClient({
   }, [confirming, router]);
   const batchTargets = rows.filter((r) => r.submitted && !r.separate && r.labelStatus && r.labelStatus.total > r.labelStatus.printed);
   const batchLabels = batchTargets.reduce((sum, r) => sum + (r.labelStatus ? r.labelStatus.total - r.labelStatus.printed : 0), 0);
-  // 전체 다시 출력: 이미 출력한 라벨까지 제출한 업체(별도 주문 제외)의 라벨 전부. 인쇄 창을 닫아 버려 "출력함"으로만 남은 경우에 일괄로 다시 뽑는다.
-  const reprintTargets = rows.filter((r) => r.submitted && !r.separate && r.labelStatus && r.labelStatus.total > 0);
-  const reprintLabels = reprintTargets.reduce((sum, r) => sum + (r.labelStatus ? r.labelStatus.total : 0), 0);
   const unsubmittedCount = rows.filter((r) => !r.submitted && !r.separate).length;
-  const handleBatchPrint = async (reprintAll: boolean) => {
-    const labelCount = reprintAll ? reprintLabels : batchLabels;
-    const businessCount = reprintAll ? reprintTargets.length : batchTargets.length;
-    if (batchBusy || labelCount === 0) return;
+  const handleBatchPrint = async () => {
+    if (batchBusy || batchLabels === 0) return;
     const warn = unsubmittedCount > 0 ? `\n\n아직 박스를 제출하지 않은 업체 ${unsubmittedCount}곳은 제외됩니다.` : '';
-    const head = reprintAll ? `이미 출력한 라벨을 포함해 제출한 업체의 라벨 ${labelCount}장(${businessCount}곳)을 업체 번호순으로 모두 다시 출력합니다. 같은 바코드로 한 번 더 나옵니다.` : `아직 출력하지 않은 라벨 ${labelCount}장(${businessCount}곳)을 업체 번호순으로 한꺼번에 출력합니다.`;
-    if (!window.confirm(`${head}${warn}\n\n${labelConfirmMode === 'spooler' ? '프린터 PC가 인쇄 완료를 확인한 라벨만 "출력"으로 기록됩니다.' : '인쇄 창을 닫거나 취소해도 "출력함"으로 기록됩니다.'} 계속할까요?`)) return;
+    const head = `아직 출력하지 않은 라벨 ${batchLabels}장(${batchTargets.length}곳)을 업체 번호순으로 한꺼번에 출력합니다.`;
+    if (!window.confirm(`${head}${warn}\n\n${labelConfirmMode === 'spooler' ? '프린터 PC가 인쇄 완료를 확인한 라벨만 "출력"으로 기록됩니다.' : '인쇄 창을 닫거나 취소해도 "출력함"으로 기록됩니다. 그때는 "멈춘 곳부터 이어서 출력"으로 다시 뽑으세요.'} 계속할까요?`)) return;
     setBatchBusy(true);
     setError(null);
     let payload: BatchLabelPayload;
     try {
-      payload = await prepareBatchLabelPrint(orderDate, reprintAll);
+      payload = await prepareBatchLabelPrint(orderDate);
     } catch {
       setError('라벨을 준비하지 못했습니다. 연결을 확인하고 다시 눌러 주세요.');
       return;
@@ -566,12 +561,7 @@ export function PackingLogClient({
           <span className="ak-spacer" />
           {can('packing:print') && <ResumePrint key={orderDate} orderDate={orderDate} disabled={batchBusy || !rows.some((r) => r.labelStatus && r.labelStatus.printed > 0)} onPrint={printBatch} />}
           {can('packing:print') && (
-            <button type="button" className="ak-btn" disabled={batchBusy || reprintLabels === 0} onClick={() => handleBatchPrint(true)} title={reprintLabels === 0 ? '다시 출력할 라벨이 없습니다(제출한 업체가 없습니다)' : '이미 출력한 라벨도 포함해 제출한 업체의 라벨을 모두 다시 출력합니다(인쇄 창을 닫아 버렸을 때)'}>
-              <RotateCcw size={14} /> {`전체 다시 출력${reprintLabels > 0 ? ` (${reprintTargets.length}곳 · ${reprintLabels}장)` : ''}`}
-            </button>
-          )}
-          {can('packing:print') && (
-            <button type="button" className="ak-btn ak-btn-primary" disabled={batchBusy || batchLabels === 0} onClick={() => handleBatchPrint(false)} title={batchLabels === 0 ? '출력할 라벨이 없습니다(제출한 업체의 라벨을 모두 출력했습니다)' : '아직 출력하지 않은 라벨을 업체 번호순으로 한꺼번에 출력합니다'}>
+            <button type="button" className="ak-btn ak-btn-primary" disabled={batchBusy || batchLabels === 0} onClick={() => handleBatchPrint()} title={batchLabels === 0 ? '출력할 라벨이 없습니다(제출한 업체의 라벨을 모두 출력했습니다)' : '아직 출력하지 않은 라벨을 업체 번호순으로 한꺼번에 출력합니다'}>
               <Printer size={14} /> {batchBusy ? '준비 중…' : `라벨 일괄 출력${batchLabels > 0 ? ` (${batchTargets.length}곳 · ${batchLabels}장)` : ''}`}
             </button>
           )}

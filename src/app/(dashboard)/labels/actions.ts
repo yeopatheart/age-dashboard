@@ -17,7 +17,7 @@ import { missingTable } from '@/lib/supabase/missing-table';
 import { LABEL_ACTIVE_DESIGN_KEY, LABEL_MARGIN_KEY, LABEL_ROTATE_KEY, clampLabelMargin, loadCardLabelBase, loadCardLabels, loadLabelConfirmMode, loadLabelDesigns, loadLabelRotate, loadLabelTemplate, loadPendingLabelSeqs, loadSubmittedBoxTypes, type CardLabelBase, type CardLabelInfo, type LabelDesign } from '@/lib/labels/server';
 import { LABEL_CONFIRM_KEY, normalizeConfirmMode, type LabelConfirmMode, type PrintJobItem } from '@/lib/labels/print-job';
 import { requirePermission } from '@/lib/permissions/access';
-import { groupByCard, isStallFix, isStallLight, parseBatchItems, remainingItems, type BatchItem, type BatchKind } from '@/lib/labels/batch';
+import { groupByCard, isStallFix, isStallLight, parseBatchItems, remainingItems, type BatchItem } from '@/lib/labels/batch';
 
 // ─── 디자인 보관함: 저장·새로 만들기·이름 바꾸기·삭제·사용 중 지정 ───────────────────────────────
 // 값은 서버에서 한 번 더 검증한다(buildTemplate). 모두 labels:edit 권한이 필요하다.
@@ -318,8 +318,8 @@ const BATCH_CONCURRENCY = 4;
 // 날짜의 제출한 업체(별도 주문 제외: 택배·직배송 등) 중 아직 한 번도 출력하지 않은 라벨을 업체 번호순으로 모아 한 번에 출력할 준비를 한다.
 // 확정 방식이 '버튼'이면 업체마다 바코드를 발급하고 출력 이력을 바로 남기므로, 인쇄 대화상자를 닫거나 취소해도 "출력함"으로 기록된다(업체별 출력과 같다).
 // '스풀러'면 인쇄 완료가 확인된 라벨만 기록되고, 확인을 기다리는 라벨은 이 일괄 출력에서 빠진다.
-// reprintAll이 true면 이미 출력한 라벨(스풀러의 확인 대기 포함)도 모두 같은 바코드로 다시 낸다: 인쇄 창을 닫아 버려도 일괄로 다시 뽑을 수 있게 하려는 것이다(2026-11-18).
-export async function prepareBatchLabelPrint(orderDate: string, reprintAll: boolean): Promise<BatchLabelPayload> {
+// 이미 뽑은 라벨을 다시 내는 일은 이어서 출력(resumeBatchPrint)과 업체별 출력(prepareLabelPrint)이 맡는다.
+export async function prepareBatchLabelPrint(orderDate: string): Promise<BatchLabelPayload> {
   const access = await requirePermission('packing:print');
   const fail = batchFail;
   if (!isIsoDate(orderDate)) return fail('날짜 형식이 올바르지 않습니다.');
@@ -354,13 +354,13 @@ export async function prepareBatchLabelPrint(orderDate: string, reprintAll: bool
     const name = d.display_name ?? businessName.get(d.business_id) ?? `업체 ${d.business_number}번`;
     const [infos, boxTypes] = await Promise.all([loadCardLabels(supabase, d.id), loadSubmittedBoxTypes(supabase, d.id)]);
     // 스풀러 방식에서는 인쇄 완료 확인을 기다리는 박스도 뺀다(같은 라벨이 두 번 나가지 않게).
-    const pending = mode === 'spooler' && !reprintAll ? await loadPendingLabelSeqs(supabase, d.id) : [];
-    const seqs = reprintAll ? unprintedSeqs(boxTypes.length, []) : unprintedSeqs(boxTypes.length, [...infos.filter((l) => l.printCount > 0).map((l) => l.seq), ...pending]);
+    const pending = mode === 'spooler' ? await loadPendingLabelSeqs(supabase, d.id) : [];
+    const seqs = unprintedSeqs(boxTypes.length, [...infos.filter((l) => l.printCount > 0).map((l) => l.seq), ...pending]);
     if (seqs.length === 0) return { dailyBusinessId: d.id, name, labels: [], items: [], error: null };
     return cardOf(d.id, name, await prepareCardLabels(supabase, userId, d.id, seqs, template, mode));
   });
-  if (cards.every((c) => c.labels.length === 0 && !c.error)) return fail(reprintAll ? '다시 출력할 라벨이 없습니다.' : '아직 출력하지 않은 라벨이 없습니다.');
-  return finishBatch(supabase, userId, cards, { orderDate, kind: reprintAll ? 'all' : 'new', resumed: null, template, rotated, mode });
+  if (cards.every((c) => c.labels.length === 0 && !c.error)) return fail('아직 출력하지 않은 라벨이 없습니다.');
+  return finishBatch(supabase, userId, cards, { orderDate, resumed: null, template, rotated, mode });
 }
 
 // 일괄 출력에서 업체 카드 하나의 준비 결과
@@ -388,7 +388,7 @@ async function finishBatch(
   supabase: Supabase,
   userId: string | null,
   cards: PreparedCard[],
-  o: { orderDate: string; kind: BatchKind; resumed: { from: string; stalledAfter: number } | null; template: LabelTemplate; rotated: boolean; mode: LabelConfirmMode },
+  o: { orderDate: string; resumed: { from: string; stalledAfter: number } | null; template: LabelTemplate; rotated: boolean; mode: LabelConfirmMode },
 ): Promise<BatchLabelPayload> {
   const labels = cards.flatMap((c) => c.labels);
   const skipped = cards.filter((c) => c.error).map((c) => `${c.name}: ${c.error}`);
@@ -397,7 +397,7 @@ async function finishBatch(
   const items: BatchItem[] = cards.flatMap((c) => c.labels.map((l) => ({ daily_business_id: c.dailyBusinessId, seq: l.boxNo, business: l.business, terminal: l.terminal })));
   const { data: batch, error: batchError } = await supabase
     .from('label_print_batches')
-    .insert({ order_date: o.orderDate, kind: o.kind, items, resumed_from: o.resumed?.from ?? null, stalled_after: o.resumed?.stalledAfter ?? null, created_by: userId })
+    .insert({ order_date: o.orderDate, kind: o.resumed ? 'resume' : 'new', items, resumed_from: o.resumed?.from ?? null, stalled_after: o.resumed?.stalledAfter ?? null, created_by: userId })
     .select('id')
     .single();
   if (batchError) {
@@ -445,7 +445,7 @@ export async function resumeBatchPrint(input: { batchId: string; printed: number
   if (!rest) return batchFail('이어서 출력할 라벨이 없습니다.');
   const [template, rotated, mode] = await Promise.all([loadLabelTemplate(supabase), loadLabelRotate(supabase), loadLabelConfirmMode(supabase)]);
   const cards = await mapCards(groupByCard(rest), async (g) => cardOf(g.dailyBusinessId, g.business, await prepareCardLabels(supabase, access.userId, g.dailyBusinessId, g.seqs, template, mode)));
-  return finishBatch(supabase, access.userId, cards, { orderDate: batch.order_date, kind: 'resume', resumed: { from: batch.id, stalledAfter: input.printed }, template, rotated, mode });
+  return finishBatch(supabase, access.userId, cards, { orderDate: batch.order_date, resumed: { from: batch.id, stalledAfter: input.printed }, template, rotated, mode });
 }
 
 // 멈췄을 때의 불빛과 조치를 이어서 출력한 기록에 적는다(원인을 찾는 데 쓴다).
