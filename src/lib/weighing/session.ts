@@ -18,6 +18,9 @@ export interface WeighRecord {
   edited: boolean; // 옮기거나 맞바꾼 적이 있다("수정됨")
 }
 
+// 끝났는지·얼마나 담았는지 셀 때 쓰는 값만(주문 목록의 칠판은 이만큼만 읽는다).
+export type WeighedPart = Pick<WeighRecord, 'itemId' | 'grams' | 'pieces' | 'fish' | 'closes'>;
+
 // ───────── 담은 기록 보기·지우기 ─────────
 // 한 고객 줄에 담은 기록 묶음(카드 한 장). 기록은 담은 순서대로다.
 export interface RecordGroup {
@@ -87,12 +90,12 @@ export const savesOf = (records: WeighRecord[], itemId: string): number => recor
 export const needOf = (line: WeighLine): number => Math.max(1, line.boxes.length);
 
 // 마리 수 주문에 지금까지 담은 마리 수. 잴 때 마리 수를 적지 않은 옛 기록은 주문을 박스 수로 나눈 만큼으로 본다.
-export const weighedFish = (line: WeighLine, records: WeighRecord[]): number =>
+export const weighedFish = (line: WeighLine, records: WeighedPart[]): number =>
   records.filter((r) => r.itemId === line.itemId).reduce((sum, r) => sum + (r.fish ?? fishPerWeighing(line)), 0);
 
 // 마리 수 주문은 주문한 마리 수를 다 담으면 끝난다(끝난 뒤 주문이 늘면 다시 열린다).
 // g 주문은 사람이 "끝났어요"를 눌러 닫아야 끝난다(담은 무게가 주문과 같아도 마리를 더 담을 수 있다). 물량이 모자라 줄인 줄은 그만큼 담으면 끝난다.
-export const isLineDone = (line: WeighLine, records: WeighRecord[]): boolean =>
+export const isLineDone = (line: WeighLine, records: WeighedPart[]): boolean =>
   line.unit === 'kg'
     ? records.some((r) => r.itemId === line.itemId && r.closes) || (line.ordered !== undefined && gTotalG(records, line.itemId) >= gGoalG(line))
     : weighedFish(line, records) >= line.quantity - 0.001;
@@ -132,9 +135,9 @@ export function leftOf(tile: ProductTile, records: WeighRecord[]): Left {
 
 // ───────── g 주문(무게로 받은 주문) ─────────
 export const gGoalG = (line: WeighLine): number => Math.round(line.quantity * 1000);
-export const gTotalG = (records: WeighRecord[], itemId: string): number => records.filter((r) => r.itemId === itemId).reduce((sum, r) => sum + r.grams, 0);
+export const gTotalG = (records: WeighedPart[], itemId: string): number => records.filter((r) => r.itemId === itemId).reduce((sum, r) => sum + r.grams, 0);
 // 담은 마리 수: 바구니째는 적은 마리 수의 합, 한 마리씩은 건수.
-export const gPieces = (records: WeighRecord[], itemId: string): number =>
+export const gPieces = (records: WeighedPart[], itemId: string): number =>
   records.filter((r) => r.itemId === itemId).reduce((sum, r) => sum + (r.pieces ?? 1), 0);
 
 // 담은 무게가 주문에서 이만큼(비율) 벗어나도 "주문에 맞아요"로 본다. 현장 기준이 정해지면 이 값만 바꾼다(시작값 ±10%).

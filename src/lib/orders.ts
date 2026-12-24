@@ -71,6 +71,7 @@ export interface OrderItem {
   // 박스 할당에서 입력한 실측 중량(kg).
   measuredWeightKg?: number;
   sizeRequest?: string;
+  sizeRange?: { minG: number | null; maxG: number | null }; // 요구사항에서 읽은 마리당 무게(g). 칠판이 잰 무게와 견준다
   isMulbong: boolean;
   // 기포기(물봉에 기포기를 부착해서 나간다). true면 isMulbong도 true다.
   hasAerator: boolean;

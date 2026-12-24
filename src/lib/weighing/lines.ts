@@ -68,6 +68,11 @@ export interface SizeRange {
   maxG: number | null;
 }
 
+export function sizeRangeOf(spec: SizeRange | null): SizeRange | null {
+  if (!spec || (spec.minG == null && spec.maxG == null)) return null; // 큰거·작은거처럼 g 범위가 없으면 제한 없음으로 본다
+  return { minG: spec.minG, maxG: spec.maxG };
+}
+
 // 상품 칸 하나 = 상품 이름 하나. 마리 수로 받은 주문(미)과 무게로 받은 주문(kg)이 섞여 있을 수 있고, 재는 화면은 고객 줄의 단위가 정한다.
 export interface ProductTile {
   key: string; // 상품 이름

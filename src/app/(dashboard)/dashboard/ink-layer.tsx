@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eraser, GripHorizontal, PenLine, Stamp, Trash2, Undo2, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { fetchBoardInk, fetchBoardInkStamp, subscribeBoardInk } from '@/lib/ink/board-ink-client';
+import { fetchBoardInk, fetchBoardInkStamp, subscribeDayTable } from '@/lib/ink/board-ink-client';
 import { clearCanvas, drawPath, endInk, extendInk, fitCanvas, needsFit, redrawLive, startInk, type LiveInk, type Pt } from '@/lib/ink/canvas';
 import { eraseStroke } from '@/lib/ink/erase';
 import { classifyStroke, pathLength, REASON_LABEL, startsTwoFingerTap, TWO_FINGER } from '@/lib/ink/gesture';
@@ -12,7 +12,9 @@ import { useLongPress } from '@/lib/use-long-press';
 import { anchorLegacyStrokes, pickRowAnchor } from '@/lib/ink/row-anchor';
 import { chipTargets, isProductAnchor, isSumAnchor, pickSumAnchor, sumAnchor } from '@/lib/ink/summary-anchor';
 import { limitInkStrokes, MAX_STROKES, remapStroke, resolvePoints, rowLayoutFrom, STORE_MIN_STEP, toAnchoredStroke, toFreeStroke, toPieceStroke, type Box, type InkStroke, type RowLayout } from '@/lib/ink/store';
+import { writtenCells } from '@/lib/ink/written-cells';
 import { saveBoardInk } from './actions';
+import { useWeighedKey } from './board-weights';
 
 // 칠판 펜 기능의 그림 층: 주문표 위에 얹는 캔버스 + 세로 한 줄 도구 묶음(펜·지우개·되돌리기).
 // 확정 설계는 docs/decisions/2026-11-14-board-pen-feature.md(2026-11-22 변경: 도구 묶음). 요약:
@@ -156,6 +158,31 @@ function measureStrokeLayouts(canvas: HTMLCanvasElement, strokes: readonly InkSt
   return measureRowLayouts(canvas, keys);
 }
 
+// 저울 숫자(board-weights)가 얹힌 칸 중 손글씨가 있는 칸에 표시를 붙여 숫자를 숨긴다. 얹힌 숫자가 없으면 아무것도 재지 않는다.
+// 화면 상태를 바꾸지 않고 요소에 속성만 붙인다(칸이 많아 다시 그리지 않으려고). 먼저 모두 재고 나서 쓴다.
+function markWrittenCells(canvas: HTMLCanvasElement, strokes: readonly InkStroke[]) {
+  const labels = [...(canvas.parentElement?.querySelectorAll<HTMLElement>('[data-weight]') ?? [])];
+  if (labels.length === 0) return;
+  const layer = canvas.getBoundingClientRect();
+  const boxes = anchorBoxes(canvas);
+  const layouts = measureStrokeLayouts(canvas, strokes);
+  const cells = labels.flatMap((el) => {
+    const id = el.dataset.weight ?? '';
+    const chip = boxes.get(id);
+    const r = el.getBoundingClientRect();
+    return chip ? [{ id, chip, label: { left: r.left - layer.left, top: r.top - layer.top, width: r.width, height: r.height } }] : [];
+  });
+  // 상품 칸에 붙은 획은 포장 완료 표시(동그라미·직선)라 글씨가 아니다.
+  const shapes = strokes.flatMap((raw) => {
+    if (isProductAnchor(raw.anchor) || isSumAnchor(raw.anchor)) return [];
+    const stroke = raw.lay && raw.anchor !== undefined ? remapStroke(raw, layouts.get(raw.anchor)) : raw;
+    const points = resolvePoints(stroke, { width: layer.width, height: layer.height }, stroke.anchor !== undefined ? boxes.get(stroke.anchor) ?? null : undefined);
+    return points ? [points] : [];
+  });
+  const written = writtenCells(shapes, cells);
+  for (const el of labels) el.toggleAttribute('data-inked', written.has(el.dataset.weight ?? ''));
+}
+
 // 다른 모니터에서 이 모니터로 복사해 온 획의 id(이 기기의 localStorage, 날짜·모니터별). 복사한 뒤 지운 획이 다시 복사되지 않게 한다.
 const migratedKey = (date: string, monitor: string) => `board-ink-migrated:${date}:${monitor}`;
 function loadMigrated(date: string, monitor: string): Set<string> {
@@ -255,7 +282,7 @@ export function InkLayer({ date, monitor, dry, items, onPack, onUnpack, onActive
     };
     void load();
     if (!viewOnly) return () => { cancelled = true; };
-    const unsubscribe = subscribeBoardInk(supabase, date, (reason) => void load(reason));
+    const unsubscribe = subscribeDayTable(supabase, 'board_ink', date, (reason) => void load(reason));
     return () => {
       cancelled = true;
       unsubscribe();
@@ -382,6 +409,17 @@ export function InkLayer({ date, monitor, dry, items, onPack, onUnpack, onActive
     }
     redraw();
   }, [state.strokes, itemsKey, layoutTick, layoutKey, chipLayoutKey, stageScale]);
+
+  // 위의 다시 그리기와 따로 둔다: 방금 쓴 획은 다시 그리기를 건너뛰지만 숫자는 바로 숨겨야 한다.
+  const weighedKey = useWeighedKey();
+  useLayoutEffect(() => {
+    if (canvasRef.current) markWrittenCells(canvasRef.current, state.strokes);
+  }, [state.strokes, itemsKey, layoutTick, layoutKey, chipLayoutKey, stageScale, weighedKey]);
+  // 필기를 숨기면(이 층이 사라지면) 저울 숫자를 모두 다시 보인다.
+  useLayoutEffect(() => {
+    const parent = canvasRef.current?.parentElement;
+    return () => parent?.querySelectorAll('[data-weight][data-inked]').forEach((el) => el.removeAttribute('data-inked'));
+  }, []);
 
   // 그리는 쪽(칠판)이 필기를 정리한다. 줄 위치가 2초 동안 안정된 뒤 한 번에 처리해서 한 번만 저장한다.
   // (1) 예전 방식(그림 층 비율)으로 저장된 필기를 지금 보이는 줄에 붙인다: 보이는 위치는 그대로이고 저장 방식만 바뀌어서, 그 뒤로는 줄이 커지거나 움직여도 따라간다. 줄 밖의 필기는 그대로 둔다.
