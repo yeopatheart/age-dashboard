@@ -284,6 +284,21 @@ type LabelPrintJob = {
   printed_count: number | null;
 };
 
+// 라벨 일괄 출력 한 번(0091). kind가 resume이면 멈춘 출력(resumed_from)을 이어서 뽑은 것이고, 곧 멈춤 기록이다.
+type LabelPrintBatch = {
+  id: string;
+  order_date: string;
+  kind: "new" | "all" | "resume";
+  items: { daily_business_id: string; seq: number; business: string; terminal: string }[];
+  label_count: number;
+  resumed_from: string | null;
+  stalled_after: number | null;
+  stall_light: string | null;
+  stall_fixes: string[] | null;
+  created_by: string | null;
+  created_at: string;
+};
+
 type PackingBox = {
   id: string;
   record_id: string;
@@ -751,6 +766,7 @@ export type Database = {
         Pick<BoxLabelEvent, "label_id" | "event"> & { id?: string; label_kind?: "label" | "top" | "side" | null; created_at?: string; created_by?: string | null }
       >;
       label_print_jobs: TableDef<LabelPrintJob, Pick<LabelPrintJob, "items"> & { id?: string; label_kind?: string | null; created_by?: string | null; created_at?: string }>;
+      label_print_batches: TableDef<LabelPrintBatch, Pick<LabelPrintBatch, "order_date" | "kind" | "items"> & Partial<Pick<LabelPrintBatch, "resumed_from" | "stalled_after" | "stall_light" | "stall_fixes" | "created_by">>>;
       packing_recommendations: TableDef<
         PackingRecommendation,
         Pick<

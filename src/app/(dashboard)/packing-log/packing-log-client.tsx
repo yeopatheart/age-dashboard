@@ -22,7 +22,8 @@ import { summarizeBoxNeeds } from '@/lib/packing/box-needs';
 import { emptyBoxesAllowed, emptyBoxMessage, firstEmptyBoxIndex, firstRenumberedBox, mulbongLast, removalShiftsPrintedLabels } from '@/lib/packing/box-rules';
 import { EXCLUDED_REASON_LABEL } from '@/lib/packing/excluded-items';
 import { submitPacking, assignItemsToBoxes, deletePackingRecord } from './actions';
-import { prepareBatchLabelPrint } from '../labels/actions';
+import { prepareBatchLabelPrint, type BatchLabelPayload } from '../labels/actions';
+import { ResumePrint } from './resume-print';
 import { LabelPrinter, type LabelPrintJob } from '@/components/labels/label-printer';
 import { mergeKey, mergeUids, pruneUidGroups, seqGroupsFromUid, uidGroupsFromSeq, unmergeUids, type UidGroups } from '@/lib/packing/merge-draft';
 import { LabelPanel } from './label-panel';
@@ -521,7 +522,7 @@ export function PackingLogClient({
     if (!window.confirm(`${head}${warn}\n\n${labelConfirmMode === 'spooler' ? '프린터 PC가 인쇄 완료를 확인한 라벨만 "출력"으로 기록됩니다.' : '인쇄 창을 닫거나 취소해도 "출력함"으로 기록됩니다.'} 계속할까요?`)) return;
     setBatchBusy(true);
     setError(null);
-    let payload: Awaited<ReturnType<typeof prepareBatchLabelPrint>>;
+    let payload: BatchLabelPayload;
     try {
       payload = await prepareBatchLabelPrint(orderDate, reprintAll);
     } catch {
@@ -530,9 +531,14 @@ export function PackingLogClient({
     } finally {
       setBatchBusy(false);
     }
+    printBatch(payload);
+  };
+  // 준비된 라벨을 인쇄한다(일괄 출력·이어서 출력이 같이 쓴다).
+  const printBatch = (payload: BatchLabelPayload) => {
+    setError(null);
     if (payload.error || !payload.template) return setError(payload.error ?? '라벨을 준비하지 못했습니다.');
     if (payload.skipped.length > 0) setError(`일부 업체의 라벨은 준비하지 못했습니다: ${payload.skipped.join(' / ')}`);
-    else setNotice(`${payload.businesses}곳 · 라벨 ${payload.labels.length}장을 출력합니다.`);
+    else setNotice(`${payload.businesses}곳 · 라벨 ${payload.labels.length}장을 출력합니다.${payload.batchId ? '' : ' 출력 기록을 저장하지 못해, 중간에 멈추면 "이어서 출력"은 쓸 수 없습니다.'}`);
     setBatchJob({ template: payload.template, labels: payload.labels, rotate: payload.rotated, jobId: payload.jobId });
     if (payload.jobId) setConfirming(true);
   };
@@ -558,6 +564,7 @@ export function PackingLogClient({
         <div className="ak-toolbar">
           <DateNav value={orderDate} today={today} max={tomorrow} onChange={go} label="박스 할당 날짜" />
           <span className="ak-spacer" />
+          {can('packing:print') && <ResumePrint key={orderDate} orderDate={orderDate} disabled={batchBusy || !rows.some((r) => r.labelStatus && r.labelStatus.printed > 0)} onPrint={printBatch} />}
           {can('packing:print') && (
             <button type="button" className="ak-btn" disabled={batchBusy || reprintLabels === 0} onClick={() => handleBatchPrint(true)} title={reprintLabels === 0 ? '다시 출력할 라벨이 없습니다(제출한 업체가 없습니다)' : '이미 출력한 라벨도 포함해 제출한 업체의 라벨을 모두 다시 출력합니다(인쇄 창을 닫아 버렸을 때)'}>
               <RotateCcw size={14} /> {`전체 다시 출력${reprintLabels > 0 ? ` (${reprintTargets.length}곳 · ${reprintLabels}장)` : ''}`}

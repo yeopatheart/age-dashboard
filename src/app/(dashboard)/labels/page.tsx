@@ -1,9 +1,10 @@
 import { createClient } from '@/lib/supabase/server';
 import { loadAppSettings } from '@/lib/settings-server';
-import { loadLabelConfirmMode, loadLabelDesigns, loadLabelMargin, loadLabelRotate } from '@/lib/labels/server';
+import { loadLabelConfirmMode, loadLabelDesigns, loadLabelMargin, loadLabelRotate, loadPrintStalls } from '@/lib/labels/server';
 import { migrationsFor } from '@/lib/supabase/missing-table';
 import { MigrationNotice } from '@/components/migration-notice';
 import { LabelsClient } from './labels-client';
+import { PrintStalls } from './print-stalls';
 import { LabelKindTabs } from './label-kind-tabs';
 import { WeighLabelSettingsView } from './weigh-label-settings';
 import { loadWeighLabel } from '@/lib/weighing/label-settings-server';
@@ -17,7 +18,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
     const [, weighLabel] = await Promise.all([accessCheck, loadWeighLabel(supabase)]);
     return <WeighLabelSettingsView initial={weighLabel} tabs={<LabelKindTabs current="fish" />} />;
   }
-  const [, library, settings, marginMm, rotate, confirmMode] = await Promise.all([accessCheck, loadLabelDesigns(supabase), loadAppSettings(supabase), loadLabelMargin(supabase), loadLabelRotate(supabase), loadLabelConfirmMode(supabase)]);
+  const [, library, settings, marginMm, rotate, confirmMode, stalls] = await Promise.all([accessCheck, loadLabelDesigns(supabase), loadAppSettings(supabase), loadLabelMargin(supabase), loadLabelRotate(supabase), loadLabelConfirmMode(supabase), loadPrintStalls(supabase)]);
   if (library.missing) return <MigrationNotice feature="라벨 디자인 보관함" migrations={migrationsFor([library.missing])} />;
-  return <LabelsClient initialDesigns={library.designs} initialActiveId={library.activeId} company={settings.companyName} contact={settings.contactPhone} initialMarginMm={marginMm} initialRotate={rotate} initialConfirmMode={confirmMode} tabs={<LabelKindTabs current="box" />} />;
+  return <LabelsClient initialDesigns={library.designs} initialActiveId={library.activeId} company={settings.companyName} contact={settings.contactPhone} initialMarginMm={marginMm} initialRotate={rotate} initialConfirmMode={confirmMode} printStalls={<PrintStalls {...stalls} />} tabs={<LabelKindTabs current="box" />} />;
 }

@@ -48,3 +48,8 @@ test('products.needs_weighing 열이 없으면(0088 미적용) 마이그레이�
   assert.equal(missingTable('column products.needs_weighing does not exist'), 'product_weighing');
   assert.deepEqual(migrationsFor(['product_weighing']), ['0088_product_weighing.sql']);
 });
+
+test('label_print_batches 표가 없으면(0091 미적용) 마이그레이션 0091 안내로 본다', () => {
+  assert.equal(missingTable("Could not find the table 'public.label_print_batches' in the schema cache"), 'label_print_batches');
+  assert.deepEqual(migrationsFor(['label_print_batches']), ['0091_label_print_batches.sql']);
+});

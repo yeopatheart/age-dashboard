@@ -6,6 +6,7 @@ import { loadAppSettings } from '@/lib/settings-server';
 import { normalizeMergeGroups, type MergeGroups } from '@/lib/box-merge';
 import { nameWithRound } from '@/lib/orders';
 import { missingTable, rowsOrMissing } from '@/lib/supabase/missing-table';
+import { summarizeStalls, type StallRecord } from './batch';
 import { DEFAULT_TEMPLATE, buildTemplate, type LabelData, type LabelTemplate } from './template';
 
 type Client = SupabaseClient<Database>;
@@ -168,4 +169,23 @@ export async function loadPendingLabelSeqs(supabase: Client, dailyBusinessId: st
     throw new Error(`출력 확인 대기 조회 실패: ${error.message}`);
   }
   return pendingSeqsOf((data ?? []).map((j) => ({ items: j.items as PrintJobItem[], createdAt: j.created_at })), dailyBusinessId, new Date());
+}
+
+export const STALL_WINDOW_DAYS = 60;
+
+// 최근 일괄 출력 횟수와 멈춤 기록(라벨 설정 화면). 마이그레이션 0091 전이면 missing에 테이블 이름을 담는다.
+export async function loadPrintStalls(supabase: Client): Promise<{ batches: number; stalls: StallRecord[]; missing: string | null }> {
+  const since = new Date(Date.now() - STALL_WINDOW_DAYS * 86_400_000).toISOString();
+  const { rows, missing } = await rowsOrMissing(
+    (async () => {
+      const { data, error } = await supabase
+        .from('label_print_batches')
+        .select('id, order_date, kind, label_count, resumed_from, stalled_after, stall_light, stall_fixes, created_at')
+        .gte('created_at', since)
+        .order('created_at', { ascending: false });
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    })(),
+  );
+  return { ...summarizeStalls(rows), missing };
 }
