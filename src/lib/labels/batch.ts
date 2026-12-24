@@ -1,6 +1,7 @@
 // 라벨 일괄 출력 기록과 "이어서 출력"의 순수 규칙. DB·화면 어디서나 쓸 수 있게 접근 코드는 넣지 않는다.
 // 흐름은 supabase/migrations/0091_label_print_batches.sql 맨 위 설명 참고.
 
+// all = 없앤 "전체 다시 출력"(2026-12-24)의 기록. 새로 쓰지는 않고 남아 있는 행을 읽을 때만 나온다.
 export type BatchKind = 'new' | 'all' | 'resume';
 
 // 프린터로 보낸 라벨 한 장. business·terminal은 라벨에 찍힌 글자 그대로다(작업자가 손에 든 라벨과 맞춰 본다).

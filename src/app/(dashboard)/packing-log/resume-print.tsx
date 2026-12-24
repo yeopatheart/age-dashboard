@@ -86,7 +86,7 @@ export function ResumePrint({ orderDate, disabled, onPrint }: { orderDate: strin
           footer={
             batch && (
               <button type="button" className="ak-btn ak-btn-primary rp-cta" disabled={busy || !left} onClick={() => void resume(batch)}>
-                <Printer size={18} /> {busy ? '준비 중…' : left === null ? '마지막으로 나온 라벨을 골라 주세요' : left === 0 ? '라벨이 모두 나왔습니다' : `나머지 ${left}장 출력`}
+                <Printer size={18} /> {busy ? '준비 중…' : left === null ? '마지막으로 나온 라벨을 골라 주세요' : left === 0 ? '라벨이 모두 나왔습니다' : `${printed === 0 ? '처음부터' : '나머지'} ${left}장 출력`}
               </button>
             )
           }
@@ -102,7 +102,7 @@ export function ResumePrint({ orderDate, disabled, onPrint }: { orderDate: strin
               </ol>
               <div className="rp-list" role="radiogroup" aria-label="마지막으로 나온 라벨">
                 <button type="button" role="radio" aria-checked={printed === 0} className={`rp-row ${printed === 0 ? 'rp-on' : ''}`} onClick={() => setPrinted(0)}>
-                  <span className="rp-name">한 장도 안 나왔어요</span>
+                  <span className="rp-name">한 장도 안 나왔어요 (처음부터 다시 출력)</span>
                 </button>
                 {batch.items.map((item, i) => {
                   const n = i + 1;
@@ -123,7 +123,7 @@ export function ResumePrint({ orderDate, disabled, onPrint }: { orderDate: strin
 
       {step.kind === 'cause' && (
         <Sheet
-          title={`나머지 ${step.count}장을 프린터로 보냈습니다`}
+          title={`라벨 ${step.count}장을 프린터로 보냈습니다`}
           onClose={close}
           footer={
             <button type="button" className="ak-btn ak-btn-primary rp-cta" disabled={busy || (!light && fixes.length === 0)} onClick={() => void saveCause(step.batchId)}>
