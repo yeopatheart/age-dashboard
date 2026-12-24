@@ -1,6 +1,6 @@
 'use client';
 import '@/components/admin/admin.css';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Barcode, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
 import { AdminHeader } from '@/components/admin/admin-kit';
 import { LabelView } from '@/components/labels/label-view';
@@ -62,7 +62,7 @@ const newElement = (type: LabelElementType, t: LabelTemplate): LabelElement => {
   return { id, type: 'text', text: '문구', x: 5, y: 5, w: 40, h: 8, fontSize: 14, bold: false, align: 'left' };
 };
 
-export function LabelsClient({ initialDesigns, initialActiveId, company, contact, initialMarginMm, initialRotate, initialConfirmMode, tabs }: { initialDesigns: LabelDesign[]; initialActiveId: string | null; company: string; contact: string; initialMarginMm: number; initialRotate: boolean; initialConfirmMode: LabelConfirmMode; tabs: React.ReactNode }) {
+export function LabelsClient({ initialDesigns, initialActiveId, company, contact, initialMarginMm, initialRotate, initialConfirmMode, printStalls, tabs }: { initialDesigns: LabelDesign[]; initialActiveId: string | null; company: string; contact: string; initialMarginMm: number; initialRotate: boolean; initialConfirmMode: LabelConfirmMode; printStalls: ReactNode; tabs: React.ReactNode }) {
   const canEdit = useCan()('labels:edit');
   // 디자인 보관함: 저장된 디자인 목록, 사용 중(출력에 쓰는) 디자인, 지금 편집 중인 디자인
   const [designs, setDesigns] = useState(initialDesigns);
@@ -411,6 +411,8 @@ export function LabelsClient({ initialDesigns, initialActiveId, company, contact
             </label>
             <p className="ak-muted">두 번째는 프린터가 연결된 Windows PC에 라벨 에이전트(scripts/label-agent)를 설치하고 마이그레이션 0061을 적용한 뒤에 쓰세요. 에이전트가 없거나 멈추면 라벨이 계속 &quot;출력 확인 중&quot;으로 남습니다. 인쇄 창을 열기만 하고 취소한 라벨은 기록되지 않습니다.</p>
           </section>
+
+          <section className="lb-card">{printStalls}</section>
 
           <section className="lb-card">
             <h3>항목 추가</h3>

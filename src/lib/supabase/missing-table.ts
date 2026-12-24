@@ -19,6 +19,7 @@ const MIGRATION_OF_TABLE: Record<string, string> = {
   ops_event_log: '0055_ops_event_log.sql', // 테이블이 아니라 order_items에 더한 열(AI 보정 여부 ai_repaired)
   settlement_sales_edit: '0048_settlement_sales_edit.sql', // 테이블이 아니라 settlement_sales에 더한 열(품목·수량·단위 수정)
   label_printed_box_type: '0051_label_printed_box_type.sql', // 테이블이 아니라 box_labels에 더한 열(출력한 박스 종류)
+  label_print_batches: '0091_label_print_batches.sql', // 일괄 출력 기록·이어서 출력
   label_print_jobs: '0061_label_print_spooler.sql', // 라벨 출력 확정(스풀러 방식)
   settlement_shipping: '0062_settlement_shipping.sql',
   settlement_cards: '0064_settlement_cards.sql',
